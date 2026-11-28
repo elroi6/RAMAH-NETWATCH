@@ -268,3 +268,40 @@ def test_get_alerts_invalid_per_page(app, per_page):
     )
 
     assert response.status_code == 400
+def test_get_single_alert(app):
+    with app.app_context():
+        alert = create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            source_ip="192.168.1.25",
+        )
+
+        alert_id = alert.id
+
+    client = app.test_client()
+    response = client.get(
+        f"/api/alerts/{alert_id}"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+    assert data["alert"]["id"] == alert_id
+    assert data["alert"]["alert_type"] == "POSSIBLE_PORT_SCAN"
+    assert data["alert"]["severity"] == "HIGH"
+    assert data["alert"]["source_ip"] == "192.168.1.25"
+
+
+def test_get_nonexistent_alert(app):
+    client = app.test_client()
+
+    response = client.get("/api/alerts/99999")
+
+    assert response.status_code == 404
+
+    data = response.get_json()
+
+    assert data["success"] is False
+    assert data["message"] == "Alert not found."

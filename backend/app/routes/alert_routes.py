@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 
+from app import db
 from app.models import Alert
 
 
@@ -122,4 +123,20 @@ def get_alerts():
             alert.to_dict()
             for alert in alerts
         ],
+    }), 200
+
+
+@alert_bp.route("/alerts/<int:alert_id>", methods=["GET"])
+def get_alert(alert_id):
+    alert = db.session.get(Alert, alert_id)
+
+    if alert is None:
+        return jsonify({
+            "success": False,
+            "message": "Alert not found.",
+        }), 404
+
+    return jsonify({
+        "success": True,
+        "alert": alert.to_dict(),
     }), 200
