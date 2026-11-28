@@ -6,6 +6,7 @@ from app.services.arp_anomaly_detector import detect_arp_anomalies
 from app.services.dns_anomaly_detector import detect_dns_anomalies
 from app.services.port_scan_detector import detect_port_scans
 from app.services.traffic_statistics import calculate_traffic_statistics
+from app.services.alert_storage import store_alerts
 from app.services.unknown_device_detector import detect_unknown_devices
 
 
@@ -281,6 +282,18 @@ def detect_network_threats():
         + dns_alerts
         + unknown_device_alerts
     )
+    try:
+        saved_alerts = store_alerts(alerts)
+
+    except Exception:
+        current_app.logger.exception(
+            "Failed to persist network security alerts."
+        )
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to save detected security alerts."
+        }), 503
 
     return jsonify({
         "success": True,
@@ -289,6 +302,7 @@ def detect_network_threats():
             "interface": capture_result["interface"],
             "captured_packets": capture_result["captured_packets"],
             "alert_count": len(alerts),
+            "stored_alert_count": len(saved_alerts),
             "detection_settings": {
                 "time_window": time_window,
                 "port_threshold": port_threshold,

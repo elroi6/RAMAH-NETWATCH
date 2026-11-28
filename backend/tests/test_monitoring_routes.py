@@ -1,7 +1,7 @@
 import pytest
 
 from app import db
-from app.models import Device
+from app.models import Alert, Device
 from app.services import packet_capture
 @pytest.fixture
 def client(app):
@@ -289,7 +289,7 @@ def test_detection_finds_port_scan(client, monkeypatch):
     assert data["result"]["alerts"][0]["type"] == "POSSIBLE_PORT_SCAN"
 
 
-def test_detection_returns_no_alerts_for_normal_traffic(client, monkeypatch):
+def test_detection_returns_no_alerts_for_normal_traffic(client, app, monkeypatch):
     from app.routes import monitoring_routes
 
     packets = [
@@ -324,7 +324,11 @@ def test_detection_returns_no_alerts_for_normal_traffic(client, monkeypatch):
     assert response.status_code == 200
     assert data["success"] is True
     assert data["result"]["alert_count"] == 0
+    assert data["result"]["stored_alert_count"] == 0
     assert data["result"]["alerts"] == []
+
+    with app.app_context():
+        assert Alert.query.count() == 0
 
 
 def test_detection_accepts_custom_settings(client, monkeypatch):
@@ -835,3 +839,96 @@ def test_detection_skips_unknown_device_check_without_mac(
     assert response.status_code == 200
     assert data["success"] is True
     assert data["result"]["unknown_device_alerts"] == []
+
+
+def test_detection_persists_alerts_in_database(client, app, monkeypatch):
+    from app.routes import monitoring_routes
+
+    packets = [
+        {
+            "protocol": "TCP",
+            "source_ip": "192.168.1.10",
+            "destination_ip": "192.168.1.20",
+            "destination_port": port,
+            "timestamp": 1000 + index * 0.5,
+            "tcp_flags": "S",
+        }
+        for index, port in enumerate(range(20, 30))
+    ]
+
+    monkeypatch.setattr(
+        monitoring_routes.packet_capture,
+        "capture_packets",
+        lambda interface, duration, max_packets: {
+            "interface": interface,
+            "captured_packets": len(packets),
+            "packets": packets,
+        },
+    )
+
+    response = client.post("/api/monitoring/detect")
+    data = response.get_json()
+
+    assert response.status_code == 200
+    assert data["success"] is True
+
+    result = data["result"]
+
+    assert result["alert_count"] == 1
+    assert result["stored_alert_count"] == 1
+
+    with app.app_context():
+        saved_alerts = Alert.query.all()
+
+        assert len(saved_alerts) == 1
+
+        saved_alert = saved_alerts[0]
+
+        assert saved_alert.alert_type == "POSSIBLE_PORT_SCAN"
+        assert saved_alert.severity == "HIGH"
+        assert saved_alert.source_ip == "192.168.1.10"
+        assert saved_alert.destination_ip == "192.168.1.20"
+        assert saved_alert.details["unique_destination_ports"] == 10
+        assert saved_alert.status == "new"
+
+
+def test_detection_returns_503_when_alert_storage_fails(client, monkeypatch):
+    from app.routes import monitoring_routes
+
+    packets = [
+        {
+            "protocol": "TCP",
+            "source_ip": "192.168.1.10",
+            "destination_ip": "192.168.1.20",
+            "destination_port": port,
+            "timestamp": 1000 + index * 0.5,
+            "tcp_flags": "S",
+        }
+        for index, port in enumerate(range(20, 30))
+    ]
+
+    monkeypatch.setattr(
+        monitoring_routes.packet_capture,
+        "capture_packets",
+        lambda interface, duration, max_packets: {
+            "interface": interface,
+            "captured_packets": len(packets),
+            "packets": packets,
+        },
+    )
+
+    def fail_storage(alerts):
+        raise RuntimeError("Simulated database failure.")
+
+    monkeypatch.setattr(
+        monitoring_routes,
+        "store_alerts",
+        fail_storage,
+    )
+
+    response = client.post("/api/monitoring/detect")
+    data = response.get_json()
+
+    assert response.status_code == 503
+    assert data["success"] is False
+    assert data["message"] == "Unable to save detected security alerts."
