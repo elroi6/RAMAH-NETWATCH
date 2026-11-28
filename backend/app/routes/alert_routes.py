@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from flask import Blueprint, jsonify, request
 
 from app import db
@@ -138,5 +140,51 @@ def get_alert(alert_id):
 
     return jsonify({
         "success": True,
+        "alert": alert.to_dict(),
+    }), 200
+
+
+@alert_bp.route(
+    "/alerts/<int:alert_id>/acknowledge",
+    methods=["PATCH"],
+)
+def acknowledge_alert(alert_id):
+    alert = db.session.get(Alert, alert_id)
+
+    if alert is None:
+        return jsonify({
+            "success": False,
+            "message": "Alert not found.",
+        }), 404
+
+    if alert.status == "acknowledged":
+        return jsonify({
+            "success": False,
+            "message": "Alert has already been acknowledged.",
+        }), 409
+
+    if alert.status == "resolved":
+        return jsonify({
+            "success": False,
+            "message": "Resolved alerts cannot be acknowledged.",
+        }), 409
+
+    alert.status = "acknowledged"
+    alert.acknowledged_at = datetime.now(timezone.utc)
+
+    try:
+        db.session.commit()
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to acknowledge alert.",
+        }), 500
+
+    return jsonify({
+        "success": True,
+        "message": "Alert acknowledged successfully.",
         "alert": alert.to_dict(),
     }), 200

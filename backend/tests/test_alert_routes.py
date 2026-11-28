@@ -305,3 +305,114 @@ def test_get_nonexistent_alert(app):
 
     assert data["success"] is False
     assert data["message"] == "Alert not found."
+
+
+def test_acknowledge_alert_successfully(app):
+    with app.app_context():
+        alert = create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+        alert_id = alert.id
+
+    client = app.test_client()
+
+    response = client.patch(
+        f"/api/alerts/{alert_id}/acknowledge"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+    assert data["alert"]["id"] == alert_id
+    assert data["alert"]["status"] == "acknowledged"
+    assert data["alert"]["acknowledged_at"] is not None
+
+
+def test_acknowledge_alert_persists_timestamp(app):
+    with app.app_context():
+        alert = create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+        alert_id = alert.id
+
+    client = app.test_client()
+
+    response = client.patch(
+        f"/api/alerts/{alert_id}/acknowledge"
+    )
+
+    assert response.status_code == 200
+
+    timestamp = response.get_json()["alert"]["acknowledged_at"]
+
+    with app.app_context():
+        saved_alert = db.session.get(Alert, alert_id)
+
+        assert saved_alert.status == "acknowledged"
+        assert saved_alert.acknowledged_at is not None
+        assert saved_alert.acknowledged_at.isoformat() == timestamp
+
+
+def test_acknowledge_nonexistent_alert(app):
+    client = app.test_client()
+
+    response = client.patch(
+        "/api/alerts/99999/acknowledge"
+    )
+
+    assert response.status_code == 404
+
+    data = response.get_json()
+
+    assert data["success"] is False
+    assert data["message"] == "Alert not found."
+
+
+def test_acknowledge_already_acknowledged_alert(app):
+    with app.app_context():
+        alert = create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            status="acknowledged",
+        )
+        alert_id = alert.id
+
+    client = app.test_client()
+
+    response = client.patch(
+        f"/api/alerts/{alert_id}/acknowledge"
+    )
+
+    assert response.status_code == 409
+
+    data = response.get_json()
+
+    assert data["success"] is False
+    assert data["message"] == "Alert has already been acknowledged."
+
+
+def test_acknowledge_resolved_alert(app):
+    with app.app_context():
+        alert = create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            status="resolved",
+        )
+        alert_id = alert.id
+
+    client = app.test_client()
+
+    response = client.patch(
+        f"/api/alerts/{alert_id}/acknowledge"
+    )
+
+    assert response.status_code == 409
+
+    data = response.get_json()
+
+    assert data["success"] is False
+    assert data["message"] == "Resolved alerts cannot be acknowledged."
