@@ -188,3 +188,49 @@ def acknowledge_alert(alert_id):
         "message": "Alert acknowledged successfully.",
         "alert": alert.to_dict(),
     }), 200
+
+
+@alert_bp.route(
+    "/alerts/<int:alert_id>/resolve",
+    methods=["PATCH"],
+)
+def resolve_alert(alert_id):
+    alert = db.session.get(Alert, alert_id)
+
+    if alert is None:
+        return jsonify({
+            "success": False,
+            "message": "Alert not found.",
+        }), 404
+
+    if alert.status == "resolved":
+        return jsonify({
+            "success": False,
+            "message": "Alert has already been resolved.",
+        }), 409
+
+    if alert.status not in {"new", "acknowledged"}:
+        return jsonify({
+            "success": False,
+            "message": "Alert cannot be resolved from its current status.",
+        }), 409
+
+    alert.status = "resolved"
+    alert.resolved_at = datetime.now(timezone.utc)
+
+    try:
+        db.session.commit()
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to resolve alert.",
+        }), 500
+
+    return jsonify({
+        "success": True,
+        "message": "Alert resolved successfully.",
+        "alert": alert.to_dict(),
+    }), 200
