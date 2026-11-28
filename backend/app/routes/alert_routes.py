@@ -1,0 +1,125 @@
+from flask import Blueprint, jsonify, request
+
+from app.models import Alert
+
+
+alert_bp = Blueprint("alerts", __name__)
+
+VALID_SEVERITIES = {
+    "LOW",
+    "MEDIUM",
+    "HIGH",
+    "CRITICAL",
+}
+
+VALID_STATUSES = {
+    "new",
+    "acknowledged",
+    "resolved",
+}
+
+DEFAULT_PAGE = 1
+DEFAULT_PER_PAGE = 20
+MAX_PER_PAGE = 100
+
+
+def parse_positive_integer(value, default):
+    if value is None:
+        return default
+
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError
+
+    if number < 1:
+        raise ValueError
+
+    return number
+
+
+@alert_bp.route("/alerts", methods=["GET"])
+def get_alerts():
+    severity = request.args.get("severity")
+    status = request.args.get("status")
+
+    try:
+        page = parse_positive_integer(
+            request.args.get("page"),
+            DEFAULT_PAGE,
+        )
+
+        per_page = parse_positive_integer(
+            request.args.get("per_page"),
+            DEFAULT_PER_PAGE,
+        )
+
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "message": "Page and per_page must be positive integers.",
+        }), 400
+
+    if per_page > MAX_PER_PAGE:
+        return jsonify({
+            "success": False,
+            "message": f"per_page cannot exceed {MAX_PER_PAGE}.",
+        }), 400
+
+    if severity is not None:
+        severity = severity.upper()
+
+        if severity not in VALID_SEVERITIES:
+            return jsonify({
+                "success": False,
+                "message": "Invalid severity filter.",
+            }), 400
+
+    if status is not None:
+        status = status.lower()
+
+        if status not in VALID_STATUSES:
+            return jsonify({
+                "success": False,
+                "message": "Invalid status filter.",
+            }), 400
+
+    query = Alert.query
+
+    if severity is not None:
+        query = query.filter(
+            Alert.severity == severity
+        )
+
+    if status is not None:
+        query = query.filter(
+            Alert.status == status
+        )
+
+    total = query.count()
+
+    alerts = (
+        query
+        .order_by(
+            Alert.last_detected.desc(),
+            Alert.id.desc(),
+        )
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+
+    pages = (total + per_page - 1) // per_page
+
+    return jsonify({
+        "success": True,
+        "count": len(alerts),
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": pages,
+        "alerts": [
+            alert.to_dict()
+            for alert in alerts
+        ],
+    }), 200

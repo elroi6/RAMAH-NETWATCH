@@ -1,0 +1,270 @@
+import pytest
+
+from app import db
+from app.models import Alert
+
+
+def create_test_alert(
+    alert_type,
+    severity,
+    status="new",
+    source_ip="192.168.1.10",
+):
+    alert = Alert(
+        alert_type=alert_type,
+        severity=severity,
+        source_ip=source_ip,
+        description=f"{alert_type} detected.",
+        details={},
+        status=status,
+    )
+
+    db.session.add(alert)
+    db.session.commit()
+
+    return alert
+
+
+def test_get_alerts_empty(app):
+    client = app.test_client()
+
+    response = client.get("/api/alerts")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+    assert data["count"] == 0
+    assert data["total"] == 0
+    assert data["alerts"] == []
+
+
+def test_get_alerts(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+        )
+
+    client = app.test_client()
+    response = client.get("/api/alerts")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+    assert data["count"] == 2
+    assert data["total"] == 2
+    assert len(data["alerts"]) == 2
+
+
+def test_get_alerts_filters_by_severity(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+        )
+
+    client = app.test_client()
+    response = client.get("/api/alerts?severity=HIGH")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["severity"] == "HIGH"
+
+
+def test_get_alerts_severity_is_case_insensitive(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+
+    client = app.test_client()
+    response = client.get("/api/alerts?severity=high")
+
+    assert response.status_code == 200
+
+    assert response.get_json()["total"] == 1
+
+
+def test_get_alerts_filters_by_status(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            status="new",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+            status="resolved",
+        )
+
+    client = app.test_client()
+    response = client.get("/api/alerts?status=resolved")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["status"] == "resolved"
+
+
+def test_get_alerts_combined_filters(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            status="new",
+        )
+
+        create_test_alert(
+            "ARP_IP_MAC_CONFLICT",
+            "HIGH",
+            status="resolved",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+            status="new",
+        )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?severity=HIGH&status=new"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["severity"] == "HIGH"
+    assert data["alerts"][0]["status"] == "new"
+
+
+def test_get_alerts_pagination(app):
+    with app.app_context():
+        for number in range(5):
+            create_test_alert(
+                f"TEST_ALERT_{number}",
+                "MEDIUM",
+            )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?page=1&per_page=2"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["count"] == 2
+    assert data["total"] == 5
+    assert data["page"] == 1
+    assert data["per_page"] == 2
+    assert data["pages"] == 3
+
+
+def test_get_alerts_second_page(app):
+    with app.app_context():
+        for number in range(5):
+            create_test_alert(
+                f"TEST_ALERT_{number}",
+                "MEDIUM",
+            )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?page=2&per_page=2"
+    )
+
+    data = response.get_json()
+
+    assert response.status_code == 200
+    assert data["count"] == 2
+    assert data["page"] == 2
+
+
+def test_get_alerts_invalid_severity(app):
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?severity=UNKNOWN"
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+
+
+def test_get_alerts_invalid_status(app):
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?status=pending"
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "0",
+        "-1",
+        "abc",
+        "1.5",
+    ],
+)
+def test_get_alerts_invalid_page(app, page):
+    client = app.test_client()
+
+    response = client.get(
+        f"/api/alerts?page={page}"
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "per_page",
+    [
+        "0",
+        "-1",
+        "abc",
+        "1.5",
+        "101",
+    ],
+)
+def test_get_alerts_invalid_per_page(app, per_page):
+    client = app.test_client()
+
+    response = client.get(
+        f"/api/alerts?per_page={per_page}"
+    )
+
+    assert response.status_code == 400
