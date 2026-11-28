@@ -528,3 +528,134 @@ def test_resolve_already_resolved_alert(app):
 
     assert data["success"] is False
     assert data["message"] == "Alert has already been resolved."
+
+
+def test_get_alert_statistics_empty(app):
+    client = app.test_client()
+
+    response = client.get("/api/alerts/statistics")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+
+    statistics = data["statistics"]
+
+    assert statistics["total_alerts"] == 0
+
+    assert statistics["by_status"] == {
+        "new": 0,
+        "acknowledged": 0,
+        "resolved": 0,
+    }
+
+    assert statistics["by_severity"] == {
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0,
+    }
+
+
+def test_get_alert_statistics_by_status(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            status="new",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+            status="new",
+        )
+
+        create_test_alert(
+            "DNS_QUERY_RATE",
+            "LOW",
+            status="acknowledged",
+        )
+
+        create_test_alert(
+            "ARP_IP_MAC_CONFLICT",
+            "CRITICAL",
+            status="resolved",
+        )
+
+    client = app.test_client()
+
+    response = client.get("/api/alerts/statistics")
+
+    assert response.status_code == 200
+
+    statistics = response.get_json()["statistics"]
+
+    assert statistics["total_alerts"] == 4
+
+    assert statistics["by_status"] == {
+        "new": 2,
+        "acknowledged": 1,
+        "resolved": 1,
+    }
+
+
+def test_get_alert_statistics_by_severity(app):
+    with app.app_context():
+        create_test_alert("ALERT_LOW_1", "LOW")
+        create_test_alert("ALERT_LOW_2", "LOW")
+        create_test_alert("ALERT_MEDIUM", "MEDIUM")
+        create_test_alert("ALERT_HIGH", "HIGH")
+        create_test_alert("ALERT_CRITICAL", "CRITICAL")
+
+    client = app.test_client()
+
+    response = client.get("/api/alerts/statistics")
+
+    assert response.status_code == 200
+
+    statistics = response.get_json()["statistics"]
+
+    assert statistics["by_severity"] == {
+        "LOW": 2,
+        "MEDIUM": 1,
+        "HIGH": 1,
+        "CRITICAL": 1,
+    }
+
+
+def test_get_alert_statistics_counts_are_consistent(app):
+    with app.app_context():
+        create_test_alert("ALERT_1", "LOW", status="new")
+        create_test_alert("ALERT_2", "MEDIUM", status="new")
+        create_test_alert(
+            "ALERT_3",
+            "HIGH",
+            status="acknowledged",
+        )
+        create_test_alert(
+            "ALERT_4",
+            "CRITICAL",
+            status="resolved",
+        )
+
+    client = app.test_client()
+
+    response = client.get("/api/alerts/statistics")
+
+    assert response.status_code == 200
+
+    statistics = response.get_json()["statistics"]
+
+    status_total = sum(
+        statistics["by_status"].values()
+    )
+
+    severity_total = sum(
+        statistics["by_severity"].values()
+    )
+
+    assert status_total == statistics["total_alerts"]
+    assert severity_total == statistics["total_alerts"]

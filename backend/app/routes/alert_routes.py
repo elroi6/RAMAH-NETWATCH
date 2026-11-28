@@ -234,3 +234,36 @@ def resolve_alert(alert_id):
         "message": "Alert resolved successfully.",
         "alert": alert.to_dict(),
     }), 200
+
+
+@alert_bp.route("/alerts/statistics", methods=["GET"])
+def get_alert_statistics():
+    total_alerts = Alert.query.count()
+
+    status_counts = {
+        status: Alert.query.filter_by(status=status).count()
+        for status in VALID_STATUSES
+    }
+
+    severity_counts = {
+        severity: Alert.query.filter_by(severity=severity).count()
+        for severity in VALID_SEVERITIES
+    }
+
+    return jsonify({
+        "success": True,
+        "statistics": {
+            "total_alerts": total_alerts,
+            "by_status": {
+                "new": status_counts["new"],
+                "acknowledged": status_counts["acknowledged"],
+                "resolved": status_counts["resolved"],
+            },
+            "by_severity": {
+                "LOW": severity_counts["LOW"],
+                "MEDIUM": severity_counts["MEDIUM"],
+                "HIGH": severity_counts["HIGH"],
+                "CRITICAL": severity_counts["CRITICAL"],
+            },
+        },
+    }), 200
