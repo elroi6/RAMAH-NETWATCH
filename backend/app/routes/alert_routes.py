@@ -45,6 +45,7 @@ def parse_positive_integer(value, default):
 def get_alerts():
     severity = request.args.get("severity")
     status = request.args.get("status")
+    search = request.args.get("search", "").strip()
 
     try:
         page = parse_positive_integer(
@@ -89,11 +90,25 @@ def get_alerts():
 
     query = Alert.query
 
+    # Search alert type, source IP, and destination IP.
+    if search:
+        search_term = f"%{search}%"
+
+        query = query.filter(
+            db.or_(
+                Alert.alert_type.ilike(search_term),
+                Alert.source_ip.ilike(search_term),
+                Alert.destination_ip.ilike(search_term),
+            )
+        )
+
+    # Apply severity filter.
     if severity is not None:
         query = query.filter(
             Alert.severity == severity
         )
 
+    # Apply status filter.
     if status is not None:
         query = query.filter(
             Alert.status == status
@@ -167,6 +182,12 @@ def acknowledge_alert(alert_id):
         return jsonify({
             "success": False,
             "message": "Resolved alerts cannot be acknowledged.",
+        }), 409
+
+    if alert.status != "new":
+        return jsonify({
+            "success": False,
+            "message": "Alert cannot be acknowledged from its current status.",
         }), 409
 
     alert.status = "acknowledged"

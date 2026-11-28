@@ -1,3 +1,4 @@
+
 import pytest
 
 from app import db
@@ -9,11 +10,13 @@ def create_test_alert(
     severity,
     status="new",
     source_ip="192.168.1.10",
+    destination_ip="192.168.1.20",
 ):
     alert = Alert(
         alert_type=alert_type,
         severity=severity,
         source_ip=source_ip,
+        destination_ip=destination_ip,
         description=f"{alert_type} detected.",
         details={},
         status=status,
@@ -163,6 +166,148 @@ def test_get_alerts_combined_filters(app):
     assert data["alerts"][0]["status"] == "new"
 
 
+def test_get_alerts_search_by_alert_type(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+        )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?search=PORT_SCAN"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["alert_type"] == "POSSIBLE_PORT_SCAN"
+
+
+def test_get_alerts_search_by_source_ip(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            source_ip="192.168.1.50",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+            source_ip="192.168.1.60",
+        )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?search=192.168.1.50"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["source_ip"] == "192.168.1.50"
+
+
+def test_get_alerts_search_by_destination_ip(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            destination_ip="10.0.0.50",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "MEDIUM",
+            destination_ip="10.0.0.60",
+        )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?search=10.0.0.50"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["destination_ip"] == "10.0.0.50"
+
+
+def test_get_alerts_search_is_case_insensitive(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+        )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?search=possible_port_scan"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["alert_type"] == "POSSIBLE_PORT_SCAN"
+
+
+def test_get_alerts_search_combined_with_filters(app):
+    with app.app_context():
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "HIGH",
+            status="new",
+            source_ip="192.168.1.50",
+        )
+
+        create_test_alert(
+            "POSSIBLE_PORT_SCAN",
+            "MEDIUM",
+            status="resolved",
+            source_ip="192.168.1.60",
+        )
+
+        create_test_alert(
+            "UNKNOWN_DEVICE",
+            "HIGH",
+            status="new",
+            source_ip="192.168.1.70",
+        )
+
+    client = app.test_client()
+
+    response = client.get(
+        "/api/alerts?search=PORT_SCAN&severity=HIGH&status=new"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["total"] == 1
+    assert data["alerts"][0]["alert_type"] == "POSSIBLE_PORT_SCAN"
+    assert data["alerts"][0]["severity"] == "HIGH"
+    assert data["alerts"][0]["status"] == "new"
+
+
 def test_get_alerts_pagination(app):
     with app.app_context():
         for number in range(5):
@@ -268,6 +413,8 @@ def test_get_alerts_invalid_per_page(app, per_page):
     )
 
     assert response.status_code == 400
+
+
 def test_get_single_alert(app):
     with app.app_context():
         alert = create_test_alert(
