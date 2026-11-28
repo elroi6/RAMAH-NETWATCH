@@ -18,8 +18,19 @@ function App() {
   const [devicesError, setDevicesError] = useState("");
   const [alerts, setAlerts] = useState(null);
   const [alertsError, setAlertsError] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [alertActionError, setAlertActionError] = useState("");
   const [updatingAlertId, setUpdatingAlertId] = useState(null);
+  const [activePage, setActivePage] = useState("Overview");
+  const [alertPage, setAlertPage] = useState(1);
+const [alertPagination, setAlertPagination] = useState({
+  total: 0,
+  page: 1,
+  pages: 1,
+});
 
   useEffect(() => {
     let active = true;
@@ -128,15 +139,44 @@ function App() {
     };
   }, []);
 
+    useEffect(() => {
+    const timeout = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 350);
+
+    return () => clearTimeout(timeout);
+  }, [searchInput]);
+
   useEffect(() => {
     let active = true;
 
     async function fetchAlerts() {
       try {
-        const response = await fetch("/api/alerts?per_page=5");
+        const isAlertsPage = activePage === "Alerts";
+
+const params = new URLSearchParams({
+  per_page: isAlertsPage ? "10" : "5",
+  page: isAlertsPage ? String(alertPage) : "1",
+});
+
+        if (debouncedSearch) {
+          params.set("search", debouncedSearch);
+        }
+
+        if (severityFilter !== "all") {
+          params.set("severity", severityFilter);
+        }
+
+        if (statusFilter !== "all") {
+          params.set("status", statusFilter);
+        }
+
+        const response = await fetch(
+          `/api/alerts?${params.toString()}`
+        );
 
         if (!response.ok) {
-          throw new Error("Unable to fetch recent alerts");
+          throw new Error("Unable to fetch alerts");
         }
 
         const data = await response.json();
@@ -147,7 +187,12 @@ function App() {
 
         if (active) {
           setAlerts(data.alerts);
-          setAlertsError("");
+setAlertPagination({
+  total: data.total,
+  page: data.page,
+  pages: data.pages,
+});
+setAlertsError("");
         }
       } catch (err) {
         if (active) {
@@ -164,8 +209,13 @@ function App() {
       active = false;
       clearInterval(interval);
     };
-  }, []);
-
+}, [
+  debouncedSearch,
+  severityFilter,
+  statusFilter,
+  activePage,
+  alertPage,
+]);
   async function handleAlertAction(alertId, action) {
     setUpdatingAlertId(alertId);
     setAlertActionError("");
@@ -222,19 +272,24 @@ function App() {
         <div className="sidebar-label">WORKSPACE</div>
 
         <nav className="navigation">
-          {navigation.map((item) => (
-            <a
-              href="#"
-              key={item.label}
-              className={`nav-item ${item.active ? "active" : ""}`}
-              onClick={(event) => event.preventDefault()}
-            >
-              <span className="nav-icon">{item.icon}</span>
-              <span>{item.label}</span>
-              {item.active && <span className="active-marker" />}
-            </a>
-          ))}
-        </nav>
+  {navigation.map((item) => (
+    <button
+      type="button"
+      key={item.label}
+      className={`nav-item ${
+        activePage === item.label ? "active" : ""
+      }`}
+      onClick={() => setActivePage(item.label)}
+    >
+      <span className="nav-icon">{item.icon}</span>
+      <span>{item.label}</span>
+
+      {activePage === item.label && (
+        <span className="active-marker" />
+      )}
+    </button>
+  ))}
+</nav>
 
         <div className="sidebar-bottom">
           <div className="sidebar-status">
@@ -255,8 +310,14 @@ function App() {
       <section className="main-content">
         <header className="topbar">
           <div>
-            <p className="breadcrumb">WORKSPACE / OVERVIEW</p>
-            <h1>Security Overview</h1>
+            <p className="breadcrumb">WORKSPACE / {activePage.toUpperCase()}</p>
+<h1>
+  {activePage === "Overview"
+    ? "Security Overview"
+    : activePage === "Alerts"
+      ? "Security Alerts"
+      : activePage}
+</h1>
           </div>
 
           <div className="topbar-right">
@@ -270,7 +331,9 @@ function App() {
         </header>
 
         <div className="page-content">
-          <section className="welcome-section">
+  {activePage === "Overview" && (
+    <>
+      <section className="welcome-section">
             <div>
               <p className="eyebrow">NETWORK SECURITY CENTER</p>
               <h2>Monitor your network.</h2>
@@ -354,13 +417,62 @@ function App() {
 
           <section className="content-grid">
             <article className="panel">
-              <div className="panel-heading">
-                <div>
-                  <h3>Recent security alerts</h3>
-                  <p>Latest detected network events</p>
-                </div>
-                <button className="text-button" disabled>View all →</button>
-              </div>
+              <div className="alert-filters">
+  <input
+    type="search"
+    className="alert-search"
+    placeholder="Search alert type or IP address..."
+    value={searchInput}
+    onChange={(event) => {
+  setSearchInput(event.target.value);
+  setAlertPage(1);
+}}
+    aria-label="Search alerts"
+  />
+
+  <select
+    className="alert-filter-select"
+    value={severityFilter}
+    onChange={(event) => {
+  setSeverityFilter(event.target.value);
+  setAlertPage(1);
+}}
+    aria-label="Filter by severity"
+  >
+    <option value="all">All severities</option>
+    <option value="CRITICAL">Critical</option>
+    <option value="HIGH">High</option>
+    <option value="MEDIUM">Medium</option>
+    <option value="LOW">Low</option>
+  </select>
+
+  <select
+    className="alert-filter-select"
+    value={statusFilter}
+    onChange={(event) => {
+  setStatusFilter(event.target.value);
+  setAlertPage(1);
+}}
+    aria-label="Filter by status"
+  >
+    <option value="all">All statuses</option>
+    <option value="new">New</option>
+    <option value="acknowledged">Acknowledged</option>
+    <option value="resolved">Resolved</option>
+  </select>
+
+  <button
+    className="alert-clear-button"
+    onClick={() => {
+      setSearchInput("");
+      setSeverityFilter("all");
+      setStatusFilter("all");
+      setAlertPage(1);
+    }}
+  >
+    Clear
+  </button>
+</div>
 
               {alertsError && (
                 <p className="statistics-error">
@@ -524,9 +636,187 @@ function App() {
                 ))}
               </div>
             )}
-          </section>
+                    </section>
+    </>
+  )}
 
-          <footer className="dashboard-footer">
+  {activePage === "Alerts" && (
+    <section className="panel alerts-page">
+      <div className="panel-heading">
+        <div>
+          <h3>Security Alerts</h3>
+          <p>Search, filter, and investigate detected security events</p>
+        </div>
+        <strong>{alertPagination.total} total alerts</strong>
+      </div>
+
+      <div className="alert-filters">
+        <input
+          type="search"
+          className="alert-search"
+          placeholder="Search alert type or IP address..."
+          value={searchInput}
+          onChange={(event) => {
+            setSearchInput(event.target.value);
+            setAlertPage(1);
+          }}
+          aria-label="Search alerts"
+        />
+
+        <select
+          className="alert-filter-select"
+          value={severityFilter}
+          onChange={(event) => {
+            setSeverityFilter(event.target.value);
+            setAlertPage(1);
+          }}
+          aria-label="Filter by severity"
+        >
+          <option value="all">All severities</option>
+          <option value="CRITICAL">Critical</option>
+          <option value="HIGH">High</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="LOW">Low</option>
+        </select>
+
+        <select
+          className="alert-filter-select"
+          value={statusFilter}
+          onChange={(event) => {
+            setStatusFilter(event.target.value);
+            setAlertPage(1);
+          }}
+          aria-label="Filter by status"
+        >
+          <option value="all">All statuses</option>
+          <option value="new">New</option>
+          <option value="acknowledged">Acknowledged</option>
+          <option value="resolved">Resolved</option>
+        </select>
+
+        <button
+          className="alert-clear-button"
+          onClick={() => {
+            setSearchInput("");
+            setSeverityFilter("all");
+            setStatusFilter("all");
+            setAlertPage(1);
+          }}
+        >
+          Clear
+        </button>
+      </div>
+
+      {alertsError && (
+        <p className="statistics-error">{alertsError}</p>
+      )}
+
+      {alertActionError && (
+        <p className="statistics-error">{alertActionError}</p>
+      )}
+
+      {alerts === null ? (
+        <div className="empty-state">
+          <strong>Loading security alerts...</strong>
+        </div>
+      ) : alerts.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-icon">⚑</div>
+          <strong>No matching security alerts</strong>
+          <p>Try changing your search or filters.</p>
+        </div>
+      ) : (
+        <div className="alert-list">
+          {alerts.map((alert) => (
+            <article className="alert-row" key={alert.id}>
+              <div className="alert-main">
+                <strong>{alert.alert_type.replaceAll("_", " ")}</strong>
+                <p>{alert.description}</p>
+                <span>
+                  Source: {alert.source_ip || "Unknown"}
+                  {alert.destination_ip
+                    ? ` → ${alert.destination_ip}`
+                    : ""}
+                </span>
+                <span>
+                  {new Date(alert.last_detected).toLocaleString()}
+                </span>
+              </div>
+
+              <div className="alert-meta">
+                <span className={`alert-severity ${alert.severity.toLowerCase()}`}>
+                  {alert.severity}
+                </span>
+
+                <span className="alert-status">{alert.status}</span>
+
+                {alert.status === "new" && (
+                  <button
+                    className="alert-action-button acknowledge"
+                    disabled={updatingAlertId === alert.id}
+                    onClick={() =>
+                      handleAlertAction(alert.id, "acknowledge")
+                    }
+                  >
+                    {updatingAlertId === alert.id
+                      ? "Updating..."
+                      : "Acknowledge"}
+                  </button>
+                )}
+
+                {alert.status !== "resolved" && (
+                  <button
+                    className="alert-action-button resolve"
+                    disabled={updatingAlertId === alert.id}
+                    onClick={() =>
+                      handleAlertAction(alert.id, "resolve")
+                    }
+                  >
+                    Resolve
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <div className="alert-pagination">
+        <span>
+          Page {alertPagination.page} of {Math.max(alertPagination.pages, 1)}
+        </span>
+
+        <div>
+          <button
+            className="alert-action-button"
+            disabled={alertPage <= 1}
+            onClick={() => setAlertPage((page) => Math.max(page - 1, 1))}
+          >
+            Previous
+          </button>
+
+          <button
+            className="alert-action-button"
+            disabled={alertPage >= alertPagination.pages}
+            onClick={() => setAlertPage((page) => page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      </div>
+    </section>
+  )}
+
+  {activePage !== "Overview" && activePage !== "Alerts" && (
+    <section className="panel">
+      <div className="empty-state">
+        <strong>{activePage} is coming soon</strong>
+        <p>This workspace section is not implemented yet.</p>
+      </div>
+    </section>
+  )}
+
+  <footer className="dashboard-footer">
             <span>RAMAH-NETWATCH © 2026</span>
             <span>BUILD SMART. STAY SECURE.</span>
           </footer>

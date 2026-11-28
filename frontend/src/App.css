@@ -79,12 +79,17 @@
   display: flex;
   align-items: center;
   gap: 13px;
+  width: 100%;
   padding: 12px;
+  border: none;
   border-radius: 8px;
   color: #8b9ab0;
-  text-decoration: none;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
   font-size: 13px;
-  transition: 0.2s;
+  cursor: pointer;
+  transition: 0.2s ease;
 }
 
 .nav-item:hover,
@@ -819,4 +824,156 @@
 
 .alert-action-button.resolve:hover:not(:disabled) {
   background: #17523e;
+}
+/* Alert search and filters */
+.alert-filters {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 145px 145px auto;
+  gap: 9px;
+  margin: 20px 0;
+}
+
+.alert-search,
+.alert-filter-select {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #263750;
+  border-radius: 7px;
+  outline: none;
+  color: #dce7f5;
+  background: #0a1426;
+  font-size: 11px;
+}
+
+.alert-search::placeholder {
+  color: #718096;
+}
+
+.alert-search:focus,
+.alert-filter-select:focus {
+  border-color: #087cff;
+  box-shadow: 0 0 0 2px #087cff20;
+}
+
+.alert-filter-select {
+  cursor: pointer;
+}
+
+.alert-filter-select option {
+  color: #dce7f5;
+  background: #080f20;
+}
+
+.alert-clear-button {
+  padding: 9px 13px;
+  border: 1px solid #263750;
+  border-radius: 7px;
+  color: #9db0c9;
+  background: #102344;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.alert-clear-button:hover {
+  border-color: #087cff;
+  color: #fff;
+}
+
+@media (max-width: 760px) {
+  .alert-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .alert-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 450px) {
+  .alert-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .alert-search {
+    grid-column: auto;
+  }
+}
+/* Dedicated Alerts Page */
+
+.alerts-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.alert-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid #1c2a40;
+  color: #8b9ab0;
+  font-size: 13px;
+}
+
+.alert-pagination > div {
+  display: flex;
+  gap: 10px;
+}
+
+.alert-pagination button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.alerts-page .panel-heading > strong {
+  color: #00c8ff;
+  font-size: 13px;
+}
+.alert-pagination > div {
+  display: flex;
+  gap: 10px;
+}
+
+.alert-pagination button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* PASTE THE NEW CSS HERE */
+
+.alert-pagination .alert-action-button {
+  min-width: 90px;
+  padding: 10px 16px;
+  border: 1px solid #087cff;
+  border-radius: 7px;
+  background: #087cff;
+  color: #ffffff;
+  font-weight: 600;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.alert-pagination .alert-action-button:hover:not(:disabled) {
+  background: #0064d9;
+  border-color: #00c8ff;
+}
+
+.alert-pagination .alert-action-button:disabled {
+  background: #172338;
+  border-color: #34445c;
+  color: #8291a8;
+  opacity: 1;
+}
+
+.alerts-page .panel-heading > strong {
+  color: #00c8ff;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .alert-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
