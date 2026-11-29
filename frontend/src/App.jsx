@@ -33,8 +33,22 @@ function App() {
   const [alertActionError, setAlertActionError] = useState("");
   const [updatingAlertId, setUpdatingAlertId] = useState(null);
   const [activePage, setActivePage] = useState("Overview");
+  const [captureDuration, setCaptureDuration] = useState(10);
+  const [captureMaxPackets, setCaptureMaxPackets] = useState(100);
+  const [captureLoading, setCaptureLoading] = useState(false);
+  const [captureError, setCaptureError] = useState("");
+  const [captureResult, setCaptureResult] = useState(null);
+  const [statisticsLoading, setStatisticsLoading] = useState(false);
+  const [trafficStatisticsError, setTrafficStatisticsError] = useState("");
+  const [trafficStatistics, setTrafficStatistics] = useState(null);
+  const [detectionLoading, setDetectionLoading] = useState(false);
+  const [detectionError, setDetectionError] = useState("");
+  const [detectionResult, setDetectionResult] = useState(null);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState("");
+  const [discoveryResult, setDiscoveryResult] = useState(null);
   const [alertPage, setAlertPage] = useState(1);
-const [alertPagination, setAlertPagination] = useState({
+  const [alertPagination, setAlertPagination] = useState({
   total: 0,
   page: 1,
   pages: 1,
@@ -302,6 +316,123 @@ setAlertsError("");
   }
 
   const backendOnline = Boolean(health);
+    async function handleTrafficStatistics() {
+    setStatisticsLoading(true);
+    setTrafficStatisticsError("");
+    setTrafficStatistics(null);
+
+    try {
+      const response = await fetch("/api/monitoring/statistics", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          duration: Number(captureDuration),
+          max_packets: Number(captureMaxPackets),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Traffic statistics failed.");
+      }
+
+      setTrafficStatistics(data.result);
+    } catch (err) {
+      setTrafficStatisticsError(err.message);
+    } finally {
+      setStatisticsLoading(false);
+    }
+  }
+  async function handleThreatDetection() {
+  setDetectionLoading(true);
+  setDetectionError("");
+  setDetectionResult(null);
+
+  try {
+    const response = await fetch("/api/monitoring/detect", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        duration: Number(captureDuration),
+        max_packets: Number(captureMaxPackets),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || "Threat detection failed.");
+    }
+
+    setDetectionResult(data.result);
+  } catch (err) {
+    setDetectionError(err.message);
+  } finally {
+    setDetectionLoading(false);
+  }
+}
+async function handleNetworkDiscovery() {
+  setDiscoveryLoading(true);
+  setDiscoveryError("");
+  setDiscoveryResult(null);
+
+  try {
+    const response = await fetch("/api/discovery/start", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || "Network discovery failed.");
+    }
+
+    setDiscoveryResult(data.result);
+  } catch (err) {
+    setDiscoveryError(err.message);
+  } finally {
+    setDiscoveryLoading(false);
+  }
+}
+    async function handlePacketCapture() {
+    setCaptureLoading(true);
+    setCaptureError("");
+    setCaptureResult(null);
+
+    try {
+      const response = await fetch("/api/monitoring/capture", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          duration: Number(captureDuration),
+          max_packets: Number(captureMaxPackets),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Packet capture failed.");
+      }
+
+      setCaptureResult(data.result);
+    } catch (err) {
+      setCaptureError(err.message);
+    } finally {
+      setCaptureLoading(false);
+    }
+  }
   async function handleDeviceEnumeration(deviceId) {
   setEnumeratingDeviceId(deviceId);
   setDeviceActionError("");
@@ -1639,17 +1770,405 @@ const offlineDevices = currentNetworkDevices.filter(
   </section>
 )}
 
-{activePage !== "Overview" &&
-  activePage !== "Alerts" &&
-  activePage !== "Devices" &&
-  activePage !== "Reports" && (
-    <section className="panel">
-      <div className="empty-state">
-        <strong>{activePage} is coming soon</strong>
-        <p>This workspace section is not implemented yet.</p>
+{activePage === "Monitoring" && (
+  <>
+    <section className="section">
+      <div className="section-heading">
+        <div>
+          <h3>Network Packet Capture</h3>
+          <p>Capture and inspect traffic on the configured network interface.</p>
+        </div>
+        <span className="live-label">PACKET ANALYSIS</span>
+      </div>
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h3>Capture Configuration</h3>
+            <p>Choose how long to capture and the maximum number of packets.</p>
+          </div>
+        </div>
+
+        <div className="capture-controls">
+          <label>
+            Capture duration (seconds)
+            <input
+              type="number"
+              min="1"
+              max="60"
+              value={captureDuration}
+              onChange={(event) => setCaptureDuration(event.target.value)}
+            />
+          </label>
+
+          <label>
+            Maximum packets
+            <input
+              type="number"
+              min="1"
+              max="1000"
+              value={captureMaxPackets}
+              onChange={(event) => setCaptureMaxPackets(event.target.value)}
+            />
+          </label>
+
+          <button
+            type="button"
+            className="text-button"
+            disabled={captureLoading}
+            onClick={handlePacketCapture}
+          >
+            {captureLoading ? "Capturing..." : "Capture Traffic"}
+          </button>
+        </div>
+
+        {captureError && (
+          <p className="capture-error">{captureError}</p>
+        )}
+
+        {captureResult && (
+          <div className="capture-results">
+            <h3>Capture Results</h3>
+
+            <div className="stats-grid">
+              <div className="stat-card">
+                <span className="stat-top">CAPTURED PACKETS</span>
+                <strong>{captureResult.captured_packets}</strong>
+                <p>Packets collected</p>
+              </div>
+
+              <div className="stat-card">
+                <span className="stat-top">INTERFACE</span>
+                <strong className="capture-interface">
+                  {captureResult.interface || "Unknown"}
+                </strong>
+                <p>Capture interface</p>
+              </div>
+            </div>
+
+            <p className="capture-notice">
+              Capture completed. This is a finite packet capture, not continuous monitoring.
+            </p>
+          </div>
+        )}
       </div>
     </section>
-  )}
+  </>
+)}
+{activePage === "Monitoring" && (
+  <section className="section">
+    <div className="section-heading">
+      <div>
+        <h3>Traffic Statistics</h3>
+        <p>Analyze network traffic and identify communication patterns.</p>
+      </div>
+      <span className="live-label">TRAFFIC ANALYSIS</span>
+    </div>
+
+    <div className="panel">
+      <div className="panel-heading">
+        <div>
+          <h3>Protocol and IP Statistics</h3>
+          <p>Run a packet analysis to calculate network statistics.</p>
+        </div>
+
+        <button
+          type="button"
+          className="text-button"
+          disabled={statisticsLoading}
+          onClick={handleTrafficStatistics}
+        >
+          {statisticsLoading ? "Analyzing..." : "Analyze Traffic"}
+        </button>
+      </div>
+
+      {trafficStatisticsError && (
+        <p className="capture-error">{trafficStatisticsError}</p>
+      )}
+
+      {trafficStatistics && (
+        <div className="traffic-results">
+          <div className="stats-grid">
+            <div className="stat-card">
+              <span className="stat-top">TOTAL PACKETS</span>
+              <strong>{trafficStatistics.total_packets}</strong>
+              <p>Packets analyzed</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">TOTAL BYTES</span>
+              <strong>
+                {Number(trafficStatistics.total_bytes || 0).toLocaleString()}
+              </strong>
+              <p>Traffic volume in bytes</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">SOURCE IPs</span>
+              <strong>{trafficStatistics.unique_source_ips}</strong>
+              <p>Unique source addresses</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">DESTINATION IPs</span>
+              <strong>{trafficStatistics.unique_destination_ips}</strong>
+              <p>Unique destination addresses</p>
+            </div>
+          </div>
+
+          <div className="content-grid traffic-details">
+            <div className="panel">
+              <h3>Protocol Distribution</h3>
+
+              {Object.entries(
+                trafficStatistics.protocol_distribution || {}
+              ).length === 0 ? (
+                <p className="traffic-empty">No protocol data available.</p>
+              ) : (
+                Object.entries(
+                  trafficStatistics.protocol_distribution
+                ).map(([protocol, count]) => (
+                  <div className="protocol-row" key={protocol}>
+                    <span>{protocol}</span>
+                    <strong>{count}</strong>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="panel">
+              <h3>Top Source IPs</h3>
+
+              {(trafficStatistics.top_source_ips || []).length === 0 ? (
+                <p className="traffic-empty">No source IP data available.</p>
+              ) : (
+                trafficStatistics.top_source_ips.map((source) => (
+                  <div className="protocol-row" key={source.ip_address}>
+                    <span>{source.ip_address}</span>
+                    <strong>{source.packet_count} packets</strong>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  </section>
+)}
+{activePage === "Discovery" && (
+  <section className="section">
+    <div className="section-heading">
+      <div>
+        <h3>Network Discovery</h3>
+        <p>
+          Discover active devices on your configured private network.
+        </p>
+      </div>
+      <span className="live-label">NMAP DISCOVERY</span>
+    </div>
+
+    <div className="panel">
+      <div className="panel-heading">
+        <div>
+          <h3>Network Device Discovery</h3>
+          <p>
+            Scan your configured network and synchronize discovered
+            devices with the inventory.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="text-button"
+          disabled={discoveryLoading}
+          onClick={handleNetworkDiscovery}
+        >
+          {discoveryLoading ? "Discovering..." : "Start Discovery"}
+        </button>
+      </div>
+
+      {discoveryError && (
+        <p className="capture-error">{discoveryError}</p>
+      )}
+
+      {discoveryResult && (
+        <div className="traffic-results">
+          <div className="stats-grid">
+            <div className="stat-card">
+              <span className="stat-top">DEVICES DISCOVERED</span>
+              <strong>{discoveryResult.discovered}</strong>
+              <p>Devices found by Nmap</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">NEW DEVICES</span>
+              <strong>{discoveryResult.created}</strong>
+              <p>Added to inventory</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">UPDATED DEVICES</span>
+              <strong>{discoveryResult.updated}</strong>
+              <p>Existing records updated</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">TOTAL INVENTORY</span>
+              <strong>{discoveryResult.total}</strong>
+              <p>Device records</p>
+            </div>
+          </div>
+
+          <div className="discovery-details">
+            <div>
+              <span>NETWORK INTERFACE</span>
+              <strong>{discoveryResult.interface}</strong>
+            </div>
+
+            <div>
+              <span>SCANNED NETWORK</span>
+              <strong>{discoveryResult.network}</strong>
+            </div>
+          </div>
+
+          <p className="capture-notice">
+            Discovery completed. Results were synchronized with the
+            device inventory.
+          </p>
+        </div>
+      )}
+    </div>
+  </section>
+)}
+{activePage === "Monitoring" && (
+  <section className="section">
+    <div className="section-heading">
+      <div>
+        <h3>Threat Detection</h3>
+        <p>Scan captured network traffic for suspicious activity.</p>
+      </div>
+      <span className="live-label">SECURITY ANALYSIS</span>
+    </div>
+
+    <div className="panel">
+      <div className="panel-heading">
+        <div>
+          <h3>Network Threat Analysis</h3>
+          <p>
+            Detect port scans, ARP conflicts, DNS anomalies,
+            and unknown devices.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="text-button"
+          disabled={detectionLoading}
+          onClick={handleThreatDetection}
+        >
+          {detectionLoading ? "Scanning..." : "Run Threat Detection"}
+        </button>
+      </div>
+
+      {detectionError && (
+        <p className="capture-error">{detectionError}</p>
+      )}
+
+      {detectionResult && (
+        <div className="traffic-results">
+          <div className="stats-grid">
+            <div className="stat-card">
+              <span className="stat-top">CAPTURED PACKETS</span>
+              <strong>{detectionResult.captured_packets}</strong>
+              <p>Packets analyzed</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">DETECTED ALERTS</span>
+              <strong>{detectionResult.alert_count}</strong>
+              <p>Alerts identified</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-top">STORED ALERTS</span>
+              <strong>{detectionResult.stored_alert_count}</strong>
+              <p>Alerts saved to database</p>
+            </div>
+          </div>
+
+          <div className="panel detection-alerts">
+            <h3>Detection Results</h3>
+
+            {(detectionResult.alerts || []).length === 0 ? (
+              <p className="traffic-empty">
+                No suspicious activity detected in this capture.
+              </p>
+            ) : (
+              detectionResult.alerts.map((alert, index) => (
+                <div
+                  className="detection-alert"
+                  key={`${alert.type}-${alert.source_ip || index}-${index}`}
+                >
+                  <div>
+                    <strong>{alert.type.replaceAll("_", " ")}</strong>
+                    <p>
+                      Source IP: {alert.source_ip || "Not available"}
+                    </p>
+                  </div>
+
+                  <span className={`severity-${(alert.severity || "low").toLowerCase()}`}>
+                    {alert.severity || "UNKNOWN"}
+                  </span>
+
+                  <div className="detection-evidence">
+                    {alert.destination_ip && (
+                      <p>Destination IP: {alert.destination_ip}</p>
+                    )}
+
+                    {alert.unique_destination_ports !== undefined && (
+                      <p>
+                        Unique destination ports: {alert.unique_destination_ports}
+                      </p>
+                    )}
+
+                    {alert.syn_packets !== undefined && (
+                      <p>SYN packets: {alert.syn_packets}</p>
+                    )}
+
+                    {alert.ip_address && (
+                      <p>IP address: {alert.ip_address}</p>
+                    )}
+
+                    {alert.conflicting_macs && (
+                      <p>
+                        Conflicting MACs: {alert.conflicting_macs.join(", ")}
+                      </p>
+                    )}
+
+                    {alert.query_count !== undefined && (
+                      <p>DNS queries: {alert.query_count}</p>
+                    )}
+
+                    {alert.unique_domain_count !== undefined && (
+                      <p>
+                        Unique domains: {alert.unique_domain_count}
+                      </p>
+                    )}
+
+                    {alert.source_mac && (
+                      <p>Source MAC: {alert.source_mac}</p>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  </section>
+)}
 
   <footer className="dashboard-footer">
             <span>RAMAH-NETWATCH © 2026</span>
