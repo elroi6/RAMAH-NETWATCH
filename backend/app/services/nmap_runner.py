@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from app.services.nmap_discovery import parse_nmap_xml
 
 MAX_NETWORK_ADDRESSES = 256
 SCAN_TIMEOUT = 120
+IDENTIFICATION_TIMEOUT = 180
 
 
 def get_interface_network(interface):
@@ -64,6 +66,127 @@ def get_interface_network(interface):
     raise ValueError("No suitable IPv4 network found on this interface.")
 
 
+def identify_discovered_devices(nmap_binary, devices, temporary_directory):
+    if not devices:
+        return devices
+
+    xml_path = Path(temporary_directory) / "identification.xml"
+
+    targets = sorted({
+        device["ip_address"]
+        for device in devices
+    })
+
+    command = [
+        nmap_binary,
+        "-sT",
+        "-sV",
+        "--version-light",
+        "--top-ports",
+        "100",
+        "-n",
+        "-oX",
+        str(xml_path),
+        *targets,
+    ]
+
+    command[1:1] = ["-O", "--osscan-limit"]
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=IDENTIFICATION_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            "Network device identification timed out."
+        ) from exc
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Nmap identification failed: {result.stderr[:500]}"
+        )
+
+    try:
+        tree = ET.parse(xml_path)
+    except (ET.ParseError, OSError) as exc:
+        raise RuntimeError(
+            "Invalid Nmap identification output."
+        ) from exc
+
+    root = tree.getroot()
+
+    identified_devices = {}
+
+    for host in root.findall("host"):
+        address_element = host.find("./address[@addrtype='ipv4']")
+
+        if address_element is None:
+            continue
+
+        ip_address = address_element.get("addr")
+
+        operating_system = None
+        os_matches = host.findall("./os/osmatch")
+
+        if os_matches:
+            operating_system = os_matches[0].get("name")
+
+        open_ports = []
+
+        for port in host.findall("./ports/port"):
+            state_element = port.find("state")
+
+            if state_element is None:
+                continue
+
+            if state_element.get("state") != "open":
+                continue
+
+            service_element = port.find("service")
+
+            service = {
+                "port": int(port.get("portid")),
+                "protocol": port.get("protocol"),
+                "state": "open",
+                "service": None,
+                "product": None,
+                "version": None,
+            }
+
+            if service_element is not None:
+                service["service"] = service_element.get("name")
+                service["product"] = service_element.get("product")
+                service["version"] = service_element.get("version")
+
+            open_ports.append(service)
+
+        identified_devices[ip_address] = {
+            "operating_system": operating_system,
+            "open_ports": open_ports,
+        }
+
+    for device in devices:
+        identification = identified_devices.get(
+            device["ip_address"],
+            {},
+        )
+
+        device["operating_system"] = identification.get(
+            "operating_system"
+        )
+
+        device["open_ports"] = identification.get(
+            "open_ports",
+            [],
+        )
+
+    return devices
+
+
 def run_network_discovery(interface):
     target_network = get_interface_network(interface)
 
@@ -82,7 +205,6 @@ def run_network_discovery(interface):
             [
                 nmap_binary,
                 "-sn",
-                "-n",
                 "-oX",
                 str(xml_path),
                 target_network,
@@ -99,6 +221,12 @@ def run_network_discovery(interface):
             )
 
         discovered_devices = parse_nmap_xml(xml_path)
+
+        discovered_devices = identify_discovered_devices(
+            nmap_binary,
+            discovered_devices,
+            temporary_directory,
+        )
 
         synchronization = sync_discovered_devices(
             discovered_devices

@@ -110,12 +110,30 @@ def test_run_network_discovery_executes_and_syncs_devices(
         }]
     }]
 
-    xml_content = """<?xml version="1.0"?>
+    discovery_xml = """<?xml version="1.0"?>
     <nmaprun>
         <host>
             <status state="up"/>
             <address addr="172.20.14.46" addrtype="ipv4"/>
             <address addr="AA:BB:CC:DD:EE:FF" addrtype="mac"/>
+        </host>
+    </nmaprun>
+    """
+
+    identification_xml = """<?xml version="1.0"?>
+    <nmaprun>
+        <host>
+            <status state="up"/>
+            <address addr="172.20.14.46" addrtype="ipv4"/>
+            <os>
+                <osmatch name="Linux 5.X" accuracy="95"/>
+            </os>
+            <ports>
+                <port protocol="tcp" portid="22">
+                    <state state="open"/>
+                    <service name="ssh" product="OpenSSH" version="9.2"/>
+                </port>
+            </ports>
         </host>
     </nmaprun>
     """
@@ -144,7 +162,10 @@ def test_run_network_discovery_executes_and_syncs_devices(
         xml_path = command[command.index("-oX") + 1]
 
         with open(xml_path, "w", encoding="utf-8") as file:
-            file.write(xml_content)
+            if "-sn" in command:
+                file.write(discovery_xml)
+            else:
+                file.write(identification_xml)
 
         return SimpleNamespace(
             returncode=0,
@@ -158,14 +179,21 @@ def test_run_network_discovery_executes_and_syncs_devices(
         fake_run,
     )
 
-    monkeypatch.setattr(
-        nmap_runner,
-        "sync_discovered_devices",
-        lambda devices: {
+    synchronized_devices = []
+
+    def fake_sync(devices):
+        synchronized_devices.extend(devices)
+
+        return {
             "created": 1,
             "updated": 0,
             "total": 1,
-        },
+        }
+
+    monkeypatch.setattr(
+        nmap_runner,
+        "sync_discovered_devices",
+        fake_sync,
     )
 
     result = nmap_runner.run_network_discovery("wlan0")
@@ -176,7 +204,26 @@ def test_run_network_discovery_executes_and_syncs_devices(
     assert result["created"] == 1
     assert result["updated"] == 0
 
-    assert len(executed_commands) == 2
-    assert executed_commands[1][0] == "/usr/bin/nmap"
-    assert "-sn" in executed_commands[1]
-    assert "172.20.14.0/24" in executed_commands[1]
+    assert len(executed_commands) == 3
+
+    discovery_command = executed_commands[1]
+    identification_command = executed_commands[2]
+
+    assert "-sn" in discovery_command
+    assert "172.20.14.0/24" in discovery_command
+
+    assert "-sV" in identification_command
+    assert "-O" in identification_command
+    assert "--top-ports" in identification_command
+    assert "172.20.14.46" in identification_command
+
+    assert len(synchronized_devices) == 1
+
+    device = synchronized_devices[0]
+
+    assert device["ip_address"] == "172.20.14.46"
+    assert device["mac_address"] == "AA:BB:CC:DD:EE:FF"
+    assert device["operating_system"] == "Linux 5.X"
+    assert len(device["open_ports"]) == 1
+    assert device["open_ports"][0]["port"] == 22
+    assert device["open_ports"][0]["service"] == "ssh"
