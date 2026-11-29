@@ -66,6 +66,59 @@ def get_interface_network(interface):
     raise ValueError("No suitable IPv4 network found on this interface.")
 
 
+def resolve_mdns_hostnames(devices):
+    if not devices:
+        return devices
+
+    avahi_binary = shutil.which("avahi-resolve")
+
+    if not avahi_binary:
+        return devices
+
+    targets = sorted({
+        device["ip_address"]
+        for device in devices
+        if device.get("ip_address")
+    })
+
+    if not targets:
+        return devices
+
+    try:
+        result = subprocess.run(
+            [avahi_binary, "-a", "-4", *targets],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return devices
+
+    if result.returncode != 0:
+        return devices
+
+    resolved_hostnames = {}
+
+    for line in result.stdout.splitlines():
+        parts = line.split()
+
+        if len(parts) < 2:
+            continue
+
+        ip_address, hostname = parts[0], parts[1]
+
+        if hostname and hostname.endswith(".local"):
+            resolved_hostnames[ip_address] = hostname
+
+    for device in devices:
+        hostname = resolved_hostnames.get(device["ip_address"])
+
+        if hostname and not device.get("hostname"):
+            device["hostname"] = hostname
+
+    return devices
+
 def identify_discovered_devices(nmap_binary, devices, temporary_directory):
     if not devices:
         return devices
@@ -222,6 +275,10 @@ def run_network_discovery(interface):
 
         discovered_devices = parse_nmap_xml(xml_path)
 
+        discovered_devices = resolve_mdns_hostnames(
+            discovered_devices
+        )
+
         discovered_devices = identify_discovered_devices(
             nmap_binary,
             discovered_devices,
@@ -231,7 +288,6 @@ def run_network_discovery(interface):
         synchronization = sync_discovered_devices(
             discovered_devices
         )
-
     return {
         "interface": interface,
         "network": target_network,

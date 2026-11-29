@@ -146,6 +146,11 @@ def test_run_network_discovery_executes_and_syncs_devices(
             else "/usr/bin/nmap"
         ),
     )
+    monkeypatch.setattr(
+        nmap_runner,
+        "resolve_mdns_hostnames",
+        lambda devices: devices,
+    )
 
     executed_commands = []
 
@@ -227,3 +232,137 @@ def test_run_network_discovery_executes_and_syncs_devices(
     assert len(device["open_ports"]) == 1
     assert device["open_ports"][0]["port"] == 22
     assert device["open_ports"][0]["service"] == "ssh"
+
+
+def test_resolve_mdns_hostnames_updates_device_hostnames(monkeypatch):
+    devices = [
+        {"ip_address": "10.161.141.150", "hostname": None},
+        {"ip_address": "10.161.141.178", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/avahi-resolve",
+    )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=(
+                "10.161.141.150 wapfe0bcc.local\n"
+                "10.161.141.178 DESKTOP-BOMK24S.local\n"
+            ),
+        ),
+    )
+
+    result = nmap_runner.resolve_mdns_hostnames(devices)
+
+    assert result[0]["hostname"] == "wapfe0bcc.local"
+    assert result[1]["hostname"] == "DESKTOP-BOMK24S.local"
+
+
+def test_resolve_mdns_hostnames_handles_missing_avahi(monkeypatch):
+    devices = [
+        {"ip_address": "10.161.141.150", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: None,
+    )
+
+    result = nmap_runner.resolve_mdns_hostnames(devices)
+
+    assert result == devices
+    assert result[0]["hostname"] is None
+
+
+def test_resolve_mdns_hostnames_handles_timeout(monkeypatch):
+    devices = [
+        {"ip_address": "10.161.141.150", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/avahi-resolve",
+    )
+
+    def fake_run(*args, **kwargs):
+        raise subprocess.TimeoutExpired(
+            cmd=args[0],
+            timeout=15,
+        )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        fake_run,
+    )
+
+    result = nmap_runner.resolve_mdns_hostnames(devices)
+
+    assert result == devices
+    assert result[0]["hostname"] is None
+
+
+def test_resolve_mdns_hostnames_preserves_existing_hostname(
+    monkeypatch,
+):
+    devices = [
+        {
+            "ip_address": "10.161.141.150",
+            "hostname": "existing-host",
+        },
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/avahi-resolve",
+    )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="10.161.141.150 discovered-host.local\n",
+        ),
+    )
+
+    result = nmap_runner.resolve_mdns_hostnames(devices)
+
+    assert result[0]["hostname"] == "existing-host"
+
+
+def test_resolve_mdns_hostnames_handles_unresolved_devices(
+    monkeypatch,
+):
+    devices = [
+        {"ip_address": "10.161.141.150", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/avahi-resolve",
+    )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="",
+        ),
+    )
+
+    result = nmap_runner.resolve_mdns_hostnames(devices)
+
+    assert result == devices
+    assert result[0]["hostname"] is None
