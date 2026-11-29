@@ -1395,3 +1395,35 @@
     min-width: 700px;
   }
 }
+.reports-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.reports-download-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid #087cff;
+  border-radius: 7px;
+  background: #087cff;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.reports-download-button:hover {
+  background: #0068df;
+  border-color: #0068df;
+}
+
+.reports-download-button span {
+  font-size: 16px;
+  line-height: 1;
+}

@@ -1437,10 +1437,21 @@ const offlineDevices = currentNetworkDevices.filter(
               <h3>Network Inventory</h3>
               <p>Overview of discovered network devices</p>
             </div>
-            <span className="live-label">
-              <span className="status-dot online" />
-              LIVE REPORT
-            </span>
+            <div className="reports-heading-actions">
+  <span className="live-label">
+    <span className="status-dot online" />
+    LIVE REPORT
+  </span>
+
+  <a
+    href="/api/reports/export/pdf"
+    className="reports-download-button"
+    download="RAMAH-NETWATCH-Security-Report.pdf"
+  >
+    <span>↓</span>
+    Download PDF
+  </a>
+</div>
           </div>
 
           <div className="stats-grid">
