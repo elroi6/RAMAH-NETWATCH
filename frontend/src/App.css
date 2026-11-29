@@ -1248,3 +1248,150 @@
     flex-direction: column;
   }
 }
+
+/* Reports and Analytics */
+
+.reports-page {
+  display: grid;
+  gap: 24px;
+}
+
+.reports-status-panel,
+.reports-recent-panel {
+  margin-bottom: 0;
+}
+
+.reports-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  margin-top: 22px;
+}
+
+.reports-status-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 17px;
+  border: 1px solid #1a2b45;
+  border-radius: 9px;
+  background: #0a1426;
+}
+
+.reports-status-item strong {
+  color: #f1f5f9;
+  font-size: 22px;
+}
+
+.reports-status-item p {
+  margin-top: 4px;
+  color: #8191a9;
+  font-size: 11px;
+}
+
+.reports-status-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.reports-status-dot.new {
+  background: #f59e0b;
+}
+
+.reports-status-dot.acknowledged {
+  background: #38bdf8;
+}
+
+.reports-status-dot.resolved {
+  background: #22c55e;
+}
+
+.reports-table-wrapper {
+  width: 100%;
+  margin-top: 20px;
+  overflow-x: auto;
+}
+
+.reports-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.reports-table th {
+  padding: 14px 12px;
+  color: #8191a9;
+  background: #101d33;
+  font-size: 9px;
+  letter-spacing: 0.8px;
+}
+
+.reports-table td {
+  padding: 15px 12px;
+  border-bottom: 1px solid #1a2b45;
+  color: #aab8cc;
+  font-size: 11px;
+}
+
+.reports-table td:first-child {
+  min-width: 190px;
+  white-space: normal;
+}
+
+.reports-table td:first-child strong,
+.reports-table td:first-child span {
+  display: block;
+}
+
+.reports-table td:first-child strong {
+  color: #e2e8f0;
+  margin-bottom: 5px;
+}
+
+.reports-table td:first-child span {
+  color: #718096;
+  line-height: 1.5;
+}
+
+.reports-alert-status {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 5px;
+  background: #17243b;
+  color: #cbd5e1;
+  text-transform: capitalize;
+}
+
+.reports-alert-status.new {
+  color: #fbbf24;
+  background: #49330e;
+}
+
+.reports-alert-status.acknowledged {
+  color: #38bdf8;
+  background: #0c3555;
+}
+
+.reports-alert-status.resolved {
+  color: #4ade80;
+  background: #123323;
+}
+
+.reports-error {
+  padding: 12px;
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .reports-status-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reports-table {
+    min-width: 700px;
+  }
+}

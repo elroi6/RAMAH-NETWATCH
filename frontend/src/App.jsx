@@ -5,6 +5,7 @@ const navigation = [
   { label: "Overview", icon: "◫", active: true },
   { label: "Devices", icon: "▦" },
   { label: "Alerts", icon: "⚑" },
+  { label: "Reports", icon: "▤" },
   { label: "Monitoring", icon: "⌁" },
   { label: "Discovery", icon: "⌕" },
 ];
@@ -23,6 +24,8 @@ function App() {
   const [deviceActionMessage, setDeviceActionMessage] = useState("");
   const [alerts, setAlerts] = useState(null);
   const [alertsError, setAlertsError] = useState("");
+  const [reportSummary, setReportSummary] = useState(null);
+  const [reportsError, setReportsError] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("all");
@@ -145,6 +148,43 @@ const [alertPagination, setAlertPagination] = useState({
   }, []);
 
     useEffect(() => {
+    let active = true;
+
+    async function fetchReports() {
+      try {
+        const response = await fetch("/api/reports/summary");
+
+        if (!response.ok) {
+          throw new Error("Unable to fetch reports");
+        }
+
+        const data = await response.json();
+
+        if (!data.success) {
+          throw new Error("Reports API returned an unsuccessful response");
+        }
+
+        if (active) {
+          setReportSummary(data.report);
+          setReportsError("");
+        }
+      } catch (err) {
+        if (active) {
+          setReportsError(err.message);
+        }
+      }
+    }
+
+    fetchReports();
+    const interval = setInterval(fetchReports, 15000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
     const timeout = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
     }, 350);
@@ -1366,9 +1406,232 @@ const offlineDevices = currentNetworkDevices.filter(
   </section>
 )}
 
+{activePage === "Reports" && (
+  <section className="reports-page">
+    {reportsError && (
+      <div className="panel">
+        <p className="reports-error">
+          Unable to load reports: {reportsError}
+        </p>
+      </div>
+    )}
+
+    {!reportSummary ? (
+      <div className="panel">
+        <div className="empty-state">
+          <strong>
+            {reportsError ? "Reports unavailable" : "Loading reports..."}
+          </strong>
+          <p>
+            {reportsError
+              ? "Check the backend connection and try again."
+              : "Collecting network inventory and security statistics."}
+          </p>
+        </div>
+      </div>
+    ) : (
+      <>
+        <section className="section">
+          <div className="section-heading">
+            <div>
+              <h3>Network Inventory</h3>
+              <p>Overview of discovered network devices</p>
+            </div>
+            <span className="live-label">
+              <span className="status-dot online" />
+              LIVE REPORT
+            </span>
+          </div>
+
+          <div className="stats-grid">
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>TOTAL DEVICES</span>
+                <span className="stat-icon blue">▦</span>
+              </div>
+              <strong>{reportSummary.inventory.total_devices}</strong>
+              <p>Recorded devices</p>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>CURRENT NETWORK</span>
+                <span className="stat-icon blue">⌁</span>
+              </div>
+              <strong>{reportSummary.inventory.by_network_scope.current}</strong>
+              <p>Devices on active network</p>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>HISTORICAL DEVICES</span>
+                <span className="stat-icon purple">◷</span>
+              </div>
+              <strong>{reportSummary.inventory.by_network_scope.historical}</strong>
+              <p>Devices from previous networks</p>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>OFFLINE DEVICES</span>
+                <span className="stat-icon orange">!</span>
+              </div>
+              <strong>{reportSummary.inventory.by_status.offline}</strong>
+              <p>Recorded as offline</p>
+            </article>
+          </div>
+        </section>
+
+        <section className="section">
+          <div className="section-heading">
+            <div>
+              <h3>Security Overview</h3>
+              <p>Recorded security alerts by severity</p>
+            </div>
+          </div>
+
+          <div className="stats-grid">
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>TOTAL ALERTS</span>
+                <span className="stat-icon blue">⚑</span>
+              </div>
+              <strong>{reportSummary.security.total_alerts}</strong>
+              <p>All recorded alerts</p>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>CRITICAL</span>
+                <span className="stat-icon purple">◆</span>
+              </div>
+              <strong>{reportSummary.security.by_severity.CRITICAL}</strong>
+              <p>Critical severity alerts</p>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>HIGH</span>
+                <span className="stat-icon red">!</span>
+              </div>
+              <strong>{reportSummary.security.by_severity.HIGH}</strong>
+              <p>High severity alerts</p>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span>MEDIUM / LOW</span>
+                <span className="stat-icon orange">●</span>
+              </div>
+              <strong>
+                {reportSummary.security.by_severity.MEDIUM +
+                  reportSummary.security.by_severity.LOW}
+              </strong>
+              <p>Medium and low severity alerts</p>
+            </article>
+          </div>
+        </section>
+
+        <section className="panel reports-status-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Alert Status Distribution</h3>
+              <p>Current workflow status of recorded alerts</p>
+            </div>
+          </div>
+
+          <div className="reports-status-grid">
+            <div className="reports-status-item">
+              <span className="reports-status-dot new" />
+              <div>
+                <strong>{reportSummary.security.by_status.new}</strong>
+                <p>New</p>
+              </div>
+            </div>
+
+            <div className="reports-status-item">
+              <span className="reports-status-dot acknowledged" />
+              <div>
+                <strong>{reportSummary.security.by_status.acknowledged}</strong>
+                <p>Acknowledged</p>
+              </div>
+            </div>
+
+            <div className="reports-status-item">
+              <span className="reports-status-dot resolved" />
+              <div>
+                <strong>{reportSummary.security.by_status.resolved}</strong>
+                <p>Resolved</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel reports-recent-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Recent Security Incidents</h3>
+              <p>Latest recorded alerts from your network</p>
+            </div>
+            <strong>{reportSummary.security.total_alerts} total</strong>
+          </div>
+
+          {reportSummary.security.recent_alerts.length === 0 ? (
+            <div className="empty-state">
+              <strong>No security incidents recorded</strong>
+              <p>Detected security alerts will appear here.</p>
+            </div>
+          ) : (
+            <div className="reports-table-wrapper">
+              <table className="reports-table">
+                <thead>
+                  <tr>
+                    <th>ALERT TYPE</th>
+                    <th>SEVERITY</th>
+                    <th>SOURCE IP</th>
+                    <th>STATUS</th>
+                    <th>LAST DETECTED</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportSummary.security.recent_alerts.map((alert) => (
+                    <tr key={alert.id}>
+                      <td>
+                        <strong>{alert.alert_type}</strong>
+                        <span>{alert.description}</span>
+                      </td>
+                      <td>
+                        <span className={`alert-severity ${(alert.severity || "low").toLowerCase()}`}>
+                          {alert.severity}
+                        </span>
+                      </td>
+                      <td>{alert.source_ip || "Unknown"}</td>
+                      <td>
+                        <span className={`reports-alert-status ${alert.status}`}>
+                          {alert.status}
+                        </span>
+                      </td>
+                      <td>
+                        {alert.last_detected
+                          ? new Date(alert.last_detected).toLocaleString()
+                          : "Unknown"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </>
+    )}
+  </section>
+)}
+
 {activePage !== "Overview" &&
   activePage !== "Alerts" &&
-  activePage !== "Devices" && (
+  activePage !== "Devices" &&
+  activePage !== "Reports" && (
     <section className="panel">
       <div className="empty-state">
         <strong>{activePage} is coming soon</strong>
