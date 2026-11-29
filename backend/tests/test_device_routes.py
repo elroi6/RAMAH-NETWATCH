@@ -184,3 +184,103 @@ def test_enumerate_device_service_failure(app, monkeypatch):
     assert data["message"] == (
         "Device enumeration could not be completed."
     )
+
+
+def test_get_devices_identifies_current_and_historical_networks(
+    app, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.routes.device_routes.get_interface_network",
+        lambda interface: "192.168.50.0/24",
+    )
+
+    with app.app_context():
+        current_device = Device(
+            ip_address="192.168.50.20",
+            status="online",
+        )
+        historical_device = Device(
+            ip_address="172.20.14.15",
+            status="online",
+        )
+
+        db.session.add_all([
+            current_device,
+            historical_device,
+        ])
+        db.session.commit()
+
+    client = app.test_client()
+    response = client.get("/api/devices")
+
+    assert response.status_code == 200
+
+    devices = response.get_json()["devices"]
+
+    devices_by_ip = {
+        device["ip_address"]: device
+        for device in devices
+    }
+
+    assert devices_by_ip["192.168.50.20"]["network_scope"] == "current"
+    assert devices_by_ip["172.20.14.15"]["network_scope"] == "historical"
+
+    # Network scope must not change the stored device status.
+    assert devices_by_ip["172.20.14.15"]["status"] == "online"
+
+
+def test_get_single_device_includes_network_scope(app, monkeypatch):
+    monkeypatch.setattr(
+        "app.routes.device_routes.get_interface_network",
+        lambda interface: "192.168.50.0/24",
+    )
+
+    with app.app_context():
+        device = Device(
+            ip_address="192.168.50.30",
+            status="online",
+        )
+
+        db.session.add(device)
+        db.session.commit()
+        device_id = device.id
+
+    client = app.test_client()
+    response = client.get(f"/api/devices/{device_id}")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["device"]["network_scope"] == "current"
+
+
+def test_device_network_scope_is_unknown_when_interface_unavailable(
+    app, monkeypatch
+):
+    def raise_network_error(interface):
+        raise RuntimeError("Interface unavailable.")
+
+    monkeypatch.setattr(
+        "app.routes.device_routes.get_interface_network",
+        raise_network_error,
+    )
+
+    with app.app_context():
+        device = Device(
+            ip_address="192.168.50.40",
+            status="online",
+        )
+
+        db.session.add(device)
+        db.session.commit()
+
+    client = app.test_client()
+    response = client.get("/api/devices")
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["devices"][0]["network_scope"] == "unknown"
+    assert data["devices"][0]["status"] == "online"

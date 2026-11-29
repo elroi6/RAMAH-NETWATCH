@@ -16,6 +16,11 @@ function App() {
   const [statisticsError, setStatisticsError] = useState("");
   const [devices, setDevices] = useState(null);
   const [devicesError, setDevicesError] = useState("");
+  const [deviceSearch, setDeviceSearch] = useState("");
+  const [selectedDevice, setSelectedDevice] = useState(null);
+  const [enumeratingDeviceId, setEnumeratingDeviceId] = useState(null);
+  const [deviceActionError, setDeviceActionError] = useState("");
+  const [deviceActionMessage, setDeviceActionMessage] = useState("");
   const [alerts, setAlerts] = useState(null);
   const [alertsError, setAlertsError] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -257,6 +262,85 @@ setAlertsError("");
   }
 
   const backendOnline = Boolean(health);
+  async function handleDeviceEnumeration(deviceId) {
+  setEnumeratingDeviceId(deviceId);
+  setDeviceActionError("");
+  setDeviceActionMessage("");
+
+  try {
+    const response = await fetch(
+      `/api/devices/${deviceId}/enumerate`,
+      { method: "POST" }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(
+        data.message || "Device enumeration failed."
+      );
+    }
+
+    setDevices((currentDevices) =>
+      (currentDevices || []).map((device) =>
+        device.id === deviceId
+          ? { ...device, ...data.device }
+          : device
+      )
+    );
+
+    setSelectedDevice((currentDevice) =>
+      currentDevice?.id === deviceId
+        ? { ...currentDevice, ...data.device }
+        : currentDevice
+    );
+
+    setDeviceActionMessage(
+      `Port enumeration completed for ${data.device.ip_address}.`
+    );
+  } catch (err) {
+    setDeviceActionError(err.message);
+  } finally {
+    setEnumeratingDeviceId(null);
+  }
+}
+  const currentNetworkDevices = (devices || []).filter(
+  (device) => device.network_scope === "current"
+);
+
+const historicalDevices = (devices || []).filter(
+  (device) => device.network_scope === "historical"
+);
+
+const unclassifiedDevices = (devices || []).filter(
+  (device) => !["current", "historical"].includes(
+    device.network_scope
+  )
+);
+
+const filteredDevices = (devices || []).filter((device) => {
+  const search = deviceSearch.trim().toLowerCase();
+
+  if (!search) return true;
+
+  return [
+    device.ip_address,
+    device.mac_address,
+    device.hostname,
+    device.operating_system,
+    device.status,
+    device.network_scope,
+  ].some((value) =>
+    String(value || "").toLowerCase().includes(search)
+  );
+});
+
+
+
+const offlineDevices = currentNetworkDevices.filter(
+  (device) => String(device.status).toLowerCase() === "offline"
+).length;
+
 
   return (
     <main className="dashboard">
@@ -609,7 +693,18 @@ setAlertsError("");
             ) : (
               <div className="device-list">
                 {devices.map((device) => (
-                  <article className="device-row" key={device.id}>
+                  <article
+  className={`device-row ${
+    selectedDevice?.id === device.id ? "selected-device" : ""
+  }`}
+  key={device.id}
+  onClick={() => {
+    setSelectedDevice(device);
+    setDeviceActionError("");
+    setDeviceActionMessage("");
+  }}
+>
+
                     <div className="device-main">
                       <strong>
                         {device.hostname || "Unknown device"}
@@ -627,16 +722,162 @@ setAlertsError("");
                       </span>
                     </div>
 
-                    <span className={`device-status ${String(
-                      device.status || "unknown"
-                    ).toLowerCase()}`}>
-                      {device.status || "unknown"}
-                    </span>
+                    <div className="device-row-labels">
+  <span
+    className={`device-status ${String(
+      device.status || "unknown"
+    ).toLowerCase()}`}
+  >
+    {device.status || "unknown"}
+  </span>
+
+  <span className={`network-scope ${device.network_scope || "unknown"}`}>
+    {device.network_scope === "current"
+      ? "Current network"
+      : device.network_scope === "historical"
+        ? "Historical"
+        : "Unknown scope"}
+  </span>
+</div>
+
                   </article>
                 ))}
+                      </div>
+      )}
+
+      {selectedDevice && (
+        <section className="device-detail-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Device Details</h3>
+              <p>
+                {selectedDevice.hostname || "Unknown device"} ·{" "}
+                {selectedDevice.ip_address}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="alert-clear-button"
+              onClick={() => {
+                setSelectedDevice(null);
+                setDeviceActionError("");
+                setDeviceActionMessage("");
+              }}
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="device-detail-grid">
+            <div>
+              <span>IP Address</span>
+              <strong>{selectedDevice.ip_address}</strong>
+            </div>
+
+            <div>
+              <span>MAC Address</span>
+              <strong>{selectedDevice.mac_address || "Unknown"}</strong>
+            </div>
+
+            <div>
+              <span>Operating System</span>
+              <strong>{selectedDevice.operating_system || "Unknown"}</strong>
+            </div>
+
+            <div>
+              <span>Status</span>
+              <strong>{selectedDevice.status || "Unknown"}</strong>
+            </div>
+            <div>
+  <span>Network Scope</span>
+  <strong>
+    {selectedDevice.network_scope === "current"
+      ? "Current network"
+      : selectedDevice.network_scope === "historical"
+        ? "Historical network"
+        : "Unknown"}
+  </strong>
+</div>
+          </div>
+
+          <div className="device-port-heading">
+            <div>
+              <h4>Open Ports</h4>
+              <p>
+                {Array.isArray(selectedDevice.open_ports)
+                  ? selectedDevice.open_ports.length
+                  : 0}{" "}
+                discovered ports
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="alert-action-button"
+              disabled={
+                enumeratingDeviceId === selectedDevice.id ||
+                !backendOnline
+              }
+              onClick={() =>
+                handleDeviceEnumeration(selectedDevice.id)
+              }
+            >
+              {enumeratingDeviceId === selectedDevice.id
+                ? "Scanning..."
+                : "Enumerate Ports"}
+            </button>
+          </div>
+
+          {deviceActionError && (
+            <p className="device-action-error">{deviceActionError}</p>
+          )}
+
+          {deviceActionMessage && (
+            <p className="device-action-success">
+              {deviceActionMessage}
+            </p>
+          )}
+
+          {Array.isArray(selectedDevice.open_ports) &&
+          selectedDevice.open_ports.length > 0 ? (
+            <div className="device-port-list">
+              <div className="device-port-header">
+                <span>PORT</span>
+                <span>PROTOCOL</span>
+                <span>SERVICE</span>
+                <span>VERSION</span>
+                <span>STATE</span>
               </div>
-            )}
-                    </section>
+
+              {selectedDevice.open_ports.map((port, index) => (
+                <div
+                  className="device-port-row"
+                  key={`${port.port}-${port.protocol}-${index}`}
+                >
+                  <strong>{port.port}</strong>
+                  <span>{port.protocol || "Unknown"}</span>
+                  <span>{port.service || "Unknown"}</span>
+                  <span>
+                    {[port.product, port.version]
+                      .filter(Boolean)
+                      .join(" ") || "Unknown"}
+                  </span>
+                  <span className="port-open">
+                    {port.state || "open"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <strong>No open ports recorded</strong>
+              <p>Run port enumeration to inspect this device.</p>
+            </div>
+          )}
+        </section>
+      )}
+    </section>
     </>
   )}
 
@@ -807,7 +1048,327 @@ setAlertsError("");
     </section>
   )}
 
-  {activePage !== "Overview" && activePage !== "Alerts" && (
+  {activePage === "Devices" && (
+  <section className="devices-page">
+ <div className="device-summary-grid">
+  <article className="device-summary-card">
+    <span>Total inventory</span>
+    <strong>{devices === null ? "--" : devices.length}</strong>
+    <p>All recorded devices</p>
+  </article>
+
+  <article className="device-summary-card online-card">
+    <span>Current network</span>
+    <strong>
+      {devices === null ? "--" : currentNetworkDevices.length}
+    </strong>
+    <p>Devices on the active network</p>
+  </article>
+
+  <article className="device-summary-card">
+    <span>Historical devices</span>
+    <strong>
+      {devices === null ? "--" : historicalDevices.length}
+    </strong>
+    <p>Devices from previous networks</p>
+  </article>
+
+  <article className="device-summary-card offline-card">
+    <span>Offline devices</span>
+    <strong>{devices === null ? "--" : offlineDevices}</strong>
+    <p>Offline on the current network</p>
+  </article>
+
+  <article className="device-summary-card unknown-card">
+    <span>Unknown scope</span>
+    <strong>
+      {devices === null ? "--" : unclassifiedDevices.length}
+    </strong>
+    <p>Network scope not determined</p>
+  </article>
+</div>
+
+    <section className="panel device-inventory-page">
+      <div className="panel-heading">
+        <div>
+          <h3>Network device inventory</h3>
+          <p>Manage and inspect discovered network devices</p>
+        </div>
+
+        <span className="device-total">
+          {devices === null ? "--" : devices.length} devices
+        </span>
+      </div>
+
+      <div className="device-search-container">
+        <input
+          type="search"
+          className="alert-search"
+          placeholder="Search IP, MAC, hostname or operating system..."
+          value={deviceSearch}
+          onChange={(event) => setDeviceSearch(event.target.value)}
+        />
+
+        <button
+          type="button"
+          className="alert-clear-button"
+          onClick={() => setDeviceSearch("")}
+        >
+          Clear
+        </button>
+      </div>
+
+      {devicesError && (
+        <p className="statistics-error">
+          Device inventory: {devicesError}
+        </p>
+      )}
+
+      {devices === null ? (
+        <div className="empty-state">
+          <strong>Loading network devices...</strong>
+        </div>
+      ) : filteredDevices.length === 0 ? (
+        <div className="empty-state">
+          <strong>
+            {devices.length === 0
+              ? "No network devices discovered"
+              : "No matching devices found"}
+          </strong>
+          <p>
+            {devices.length === 0
+              ? "Run network discovery to populate your inventory."
+              : "Try another search term."}
+          </p>
+        </div>
+      ) : (
+        <div className="device-list">
+          {filteredDevices.map((device) => (
+<article
+  className={`device-row ${
+    selectedDevice?.id === device.id ? "selected-device" : ""
+  }`}
+  key={device.id}
+  role="button"
+  tabIndex={0}
+  onClick={() => {
+    setSelectedDevice(device);
+    setDeviceActionError("");
+    setDeviceActionMessage("");
+  }}
+  onKeyDown={(event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      setSelectedDevice(device);
+      setDeviceActionError("");
+      setDeviceActionMessage("");
+    }
+  }}
+>              <div className="device-main">
+                <strong>{device.hostname || "Unknown device"}</strong>
+                <span>{device.ip_address}</span>
+              </div>
+
+              <div className="device-details">
+                <span>MAC: {device.mac_address || "Unknown"}</span>
+                <span>OS: {device.operating_system || "Unknown"}</span>
+                <span>
+                  Open ports: {Array.isArray(device.open_ports)
+                    ? device.open_ports.length
+                    : 0}
+                </span>
+                <span>
+                  First seen: {device.first_seen
+                    ? new Date(device.first_seen).toLocaleString()
+                    : "Unknown"}
+                </span>
+                <span>
+                  Last seen: {device.last_seen
+                    ? new Date(device.last_seen).toLocaleString()
+                    : "Unknown"}
+                </span>
+              </div>
+
+              <div className="device-row-labels">
+  <span
+    className={`device-status ${String(
+      device.status || "unknown"
+    ).toLowerCase()}`}
+  >
+    {device.status || "unknown"}
+  </span>
+
+  <span className={`network-scope ${device.network_scope || "unknown"}`}>
+    {device.network_scope === "current"
+      ? "Current network"
+      : device.network_scope === "historical"
+        ? "Historical"
+        : "Unknown scope"}
+  </span>
+</div>
+            </article>
+          ))}
+        </div>
+      )}
+            {selectedDevice && (
+        <section className="device-detail-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Device Details</h3>
+              <p>
+                {selectedDevice.hostname || "Unknown device"} ·{" "}
+                {selectedDevice.ip_address}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="alert-clear-button"
+              onClick={() => {
+                setSelectedDevice(null);
+                setDeviceActionError("");
+                setDeviceActionMessage("");
+              }}
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="device-detail-grid">
+            <div>
+              <span>IP Address</span>
+              <strong>{selectedDevice.ip_address}</strong>
+            </div>
+
+            <div>
+              <span>MAC Address</span>
+              <strong>{selectedDevice.mac_address || "Unknown"}</strong>
+            </div>
+
+            <div>
+              <span>Hostname</span>
+              <strong>{selectedDevice.hostname || "Unknown"}</strong>
+            </div>
+
+            <div>
+              <span>Operating System</span>
+              <strong>{selectedDevice.operating_system || "Unknown"}</strong>
+            </div>
+
+            <div>
+              <span>Status</span>
+              <strong>{selectedDevice.status || "Unknown"}</strong>
+            </div>
+<div>
+  <span>Network Scope</span>
+  <strong>
+    {selectedDevice.network_scope === "current"
+      ? "Current network"
+      : selectedDevice.network_scope === "historical"
+        ? "Historical network"
+        : "Unknown"}
+  </strong>
+</div>
+            <div>
+              <span>First Seen</span>
+              <strong>
+                {selectedDevice.first_seen
+                  ? new Date(selectedDevice.first_seen).toLocaleString()
+                  : "Unknown"}
+              </strong>
+            </div>
+
+            <div>
+              <span>Last Seen</span>
+              <strong>
+                {selectedDevice.last_seen
+                  ? new Date(selectedDevice.last_seen).toLocaleString()
+                  : "Unknown"}
+              </strong>
+            </div>
+          </div>
+
+          <div className="device-port-heading">
+            <div>
+              <h4>Open Ports</h4>
+              <p>
+                {Array.isArray(selectedDevice.open_ports)
+                  ? selectedDevice.open_ports.length
+                  : 0}{" "}
+                discovered ports
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="alert-action-button"
+              disabled={
+                enumeratingDeviceId === selectedDevice.id ||
+                !backendOnline
+              }
+              onClick={() =>
+                handleDeviceEnumeration(selectedDevice.id)
+              }
+            >
+              {enumeratingDeviceId === selectedDevice.id
+                ? "Scanning..."
+                : "Enumerate Ports"}
+            </button>
+          </div>
+
+          {deviceActionError && (
+            <p className="device-action-error">{deviceActionError}</p>
+          )}
+
+          {deviceActionMessage && (
+            <p className="device-action-success">{deviceActionMessage}</p>
+          )}
+
+          {Array.isArray(selectedDevice.open_ports) &&
+          selectedDevice.open_ports.length > 0 ? (
+            <div className="device-port-list">
+              <div className="device-port-header">
+                <span>PORT</span>
+                <span>PROTOCOL</span>
+                <span>SERVICE</span>
+                <span>VERSION</span>
+                <span>STATE</span>
+              </div>
+
+              {selectedDevice.open_ports.map((port, index) => (
+                <div
+                  className="device-port-row"
+                  key={`${port.port}-${port.protocol}-${index}`}
+                >
+                  <strong>{port.port}</strong>
+                  <span>{port.protocol || "Unknown"}</span>
+                  <span>{port.service || "Unknown"}</span>
+                  <span>
+                    {[port.product, port.version]
+                      .filter(Boolean)
+                      .join(" ") || "Unknown"}
+                  </span>
+                  <span className="port-open">
+                    {port.state || "open"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <strong>No open ports recorded</strong>
+              <p>Run port enumeration to inspect this device.</p>
+            </div>
+          )}
+        </section>
+      )}
+    </section>
+  </section>
+)}
+
+{activePage !== "Overview" &&
+  activePage !== "Alerts" &&
+  activePage !== "Devices" && (
     <section className="panel">
       <div className="empty-state">
         <strong>{activePage} is coming soon</strong>
