@@ -279,6 +279,10 @@ def run_network_discovery(interface):
             discovered_devices
         )
 
+        discovered_devices = resolve_netbios_hostnames(
+            discovered_devices
+        )
+
         discovered_devices = identify_discovered_devices(
             nmap_binary,
             discovered_devices,
@@ -296,3 +300,53 @@ def run_network_discovery(interface):
         "updated": synchronization["updated"],
         "total": synchronization["total"],
     }
+
+
+def resolve_netbios_hostnames(devices):
+    if not devices:
+        return devices
+
+    nmblookup_binary = shutil.which("nmblookup")
+
+    if not nmblookup_binary:
+        return devices
+
+    for device in devices:
+        ip_address = device.get("ip_address")
+
+        if not ip_address or device.get("hostname"):
+            continue
+
+        try:
+            result = subprocess.run(
+                [
+                    nmblookup_binary,
+                    "-A",
+                    ip_address,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+
+        if result.returncode != 0:
+            continue
+
+        for line in result.stdout.splitlines():
+            parts = line.split()
+
+            if len(parts) < 2:
+                continue
+
+            if (
+                parts[1] == "<00>"
+                and "<GROUP>" not in parts
+                and "<ACTIVE>" in parts
+            ):
+                device["hostname"] = parts[0]
+                break
+
+    return devices

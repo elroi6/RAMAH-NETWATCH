@@ -151,6 +151,11 @@ def test_run_network_discovery_executes_and_syncs_devices(
         "resolve_mdns_hostnames",
         lambda devices: devices,
     )
+    monkeypatch.setattr(
+        nmap_runner,
+        "resolve_netbios_hostnames",
+        lambda devices: devices,
+    )
 
     executed_commands = []
 
@@ -365,4 +370,140 @@ def test_resolve_mdns_hostnames_handles_unresolved_devices(
     result = nmap_runner.resolve_mdns_hostnames(devices)
 
     assert result == devices
+    assert result[0]["hostname"] is None
+
+
+def test_resolve_netbios_hostnames_updates_missing_hostname(
+    monkeypatch,
+):
+    devices = [
+        {"ip_address": "10.161.141.178", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmblookup",
+    )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=(
+                "DESKTOP-BOMK24S <00> - B <ACTIVE>\n"
+                "WORKGROUP <00> - <GROUP> B <ACTIVE>\n"
+                "DESKTOP-BOMK24S <20> - B <ACTIVE>\n"
+            ),
+        ),
+    )
+
+    result = nmap_runner.resolve_netbios_hostnames(devices)
+
+    assert result[0]["hostname"] == "DESKTOP-BOMK24S"
+
+
+def test_resolve_netbios_hostnames_preserves_existing_hostname(
+    monkeypatch,
+):
+    devices = [
+        {
+            "ip_address": "10.161.141.178",
+            "hostname": "existing.local",
+        },
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmblookup",
+    )
+
+    def unexpected_run(*args, **kwargs):
+        raise AssertionError("NetBIOS should not run for named devices")
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        unexpected_run,
+    )
+
+    result = nmap_runner.resolve_netbios_hostnames(devices)
+
+    assert result[0]["hostname"] == "existing.local"
+
+
+def test_resolve_netbios_hostnames_handles_missing_utility(
+    monkeypatch,
+):
+    devices = [
+        {"ip_address": "10.161.141.178", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: None,
+    )
+
+    result = nmap_runner.resolve_netbios_hostnames(devices)
+
+    assert result == devices
+
+
+def test_resolve_netbios_hostnames_handles_timeout(monkeypatch):
+    devices = [
+        {"ip_address": "10.161.141.178", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmblookup",
+    )
+
+    def fake_run(*args, **kwargs):
+        raise subprocess.TimeoutExpired(
+            cmd=args[0],
+            timeout=3,
+        )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        fake_run,
+    )
+
+    result = nmap_runner.resolve_netbios_hostnames(devices)
+
+    assert result == devices
+
+
+def test_resolve_netbios_hostnames_ignores_workgroup(
+    monkeypatch,
+):
+    devices = [
+        {"ip_address": "10.161.141.178", "hostname": None},
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmblookup",
+    )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=(
+                "WORKGROUP <00> - <GROUP> B <ACTIVE>\n"
+            ),
+        ),
+    )
+
+    result = nmap_runner.resolve_netbios_hostnames(devices)
+
     assert result[0]["hostname"] is None
