@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import ipaddress
 import json
 import shutil
@@ -14,6 +16,8 @@ from app.services.nmap_discovery import parse_nmap_xml
 MAX_NETWORK_ADDRESSES = 256
 SCAN_TIMEOUT = 120
 IDENTIFICATION_TIMEOUT = 180
+NETBIOS_TIMEOUT = 3
+NETBIOS_MAX_WORKERS = 8
 
 
 def get_interface_network(interface):
@@ -302,6 +306,41 @@ def run_network_discovery(interface):
     }
 
 
+def lookup_netbios_hostname(nmblookup_binary, ip_address):
+    try:
+        result = subprocess.run(
+            [
+                nmblookup_binary,
+                "-A",
+                ip_address,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=NETBIOS_TIMEOUT,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+    if result.returncode != 0:
+        return None
+
+    for line in result.stdout.splitlines():
+        parts = line.split()
+
+        if len(parts) < 2:
+            continue
+
+        if (
+            parts[1] == "<00>"
+            and "<GROUP>" not in parts
+            and "<ACTIVE>" in parts
+        ):
+            return parts[0]
+
+    return None
+
+
 def resolve_netbios_hostnames(devices):
     if not devices:
         return devices
@@ -311,42 +350,34 @@ def resolve_netbios_hostnames(devices):
     if not nmblookup_binary:
         return devices
 
-    for device in devices:
-        ip_address = device.get("ip_address")
+    pending_devices = [
+        device
+        for device in devices
+        if device.get("ip_address") and not device.get("hostname")
+    ]
 
-        if not ip_address or device.get("hostname"):
-            continue
+    if not pending_devices:
+        return devices
 
-        try:
-            result = subprocess.run(
-                [
-                    nmblookup_binary,
-                    "-A",
-                    ip_address,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=3,
-                check=False,
+    worker_count = min(
+        NETBIOS_MAX_WORKERS,
+        len(pending_devices),
+    )
+
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        futures = [
+            executor.submit(
+                lookup_netbios_hostname,
+                nmblookup_binary,
+                device["ip_address"],
             )
-        except (subprocess.TimeoutExpired, OSError):
-            continue
+            for device in pending_devices
+        ]
 
-        if result.returncode != 0:
-            continue
+        for device, future in zip(pending_devices, futures):
+            hostname = future.result()
 
-        for line in result.stdout.splitlines():
-            parts = line.split()
-
-            if len(parts) < 2:
-                continue
-
-            if (
-                parts[1] == "<00>"
-                and "<GROUP>" not in parts
-                and "<ACTIVE>" in parts
-            ):
-                device["hostname"] = parts[0]
-                break
+            if hostname and not device.get("hostname"):
+                device["hostname"] = hostname
 
     return devices

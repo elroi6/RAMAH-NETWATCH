@@ -507,3 +507,58 @@ def test_resolve_netbios_hostnames_ignores_workgroup(
     result = nmap_runner.resolve_netbios_hostnames(devices)
 
     assert result[0]["hostname"] is None
+
+
+def test_resolve_netbios_hostnames_uses_concurrent_workers(
+    monkeypatch,
+):
+    devices = [
+        {
+            "ip_address": f"10.0.0.{index}",
+            "hostname": None,
+        }
+        for index in range(1, 9)
+    ]
+
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmblookup",
+    )
+
+    submitted = []
+
+    class FakeFuture:
+        def __init__(self, ip_address):
+            self.ip_address = ip_address
+
+        def result(self):
+            return f"HOST-{self.ip_address.split('.')[-1]}"
+
+    class FakeExecutor:
+        def __init__(self, max_workers):
+            assert max_workers == 8
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def submit(self, function, binary, ip_address):
+            submitted.append(ip_address)
+            return FakeFuture(ip_address)
+
+    monkeypatch.setattr(
+        nmap_runner,
+        "ThreadPoolExecutor",
+        FakeExecutor,
+    )
+
+    result = nmap_runner.resolve_netbios_hostnames(devices)
+
+    assert len(submitted) == 8
+    assert result is devices
+
+    for index, device in enumerate(result, start=1):
+        assert device["hostname"] == f"HOST-{index}"
