@@ -66,7 +66,11 @@ def start_discovery():
             "success": False,
             "message": "Network discovery timed out.",
         }), 504
-
+    except nmap_runner.NmapDiscoveryTimeout:
+        return jsonify({
+            "success": False,
+            "message": "Network discovery timed out. Please try again.",
+        }), 504
     except RuntimeError:
         return jsonify({
             "success": False,

@@ -19,6 +19,9 @@ IDENTIFICATION_TIMEOUT = 180
 NETBIOS_TIMEOUT = 3
 NETBIOS_MAX_WORKERS = 8
 
+class NmapDiscoveryTimeout(RuntimeError):
+    """Raised when the main Nmap discovery scan times out."""
+
 def get_available_interfaces():
     ip_binary = shutil.which("ip")
 
@@ -219,7 +222,7 @@ def identify_discovered_devices(nmap_binary, devices, temporary_directory):
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(
-            "Network device identification timed out."
+            f"Nmap identification timed out after {IDENTIFICATION_TIMEOUT} seconds."
         ) from exc
 
     if result.returncode != 0:
@@ -318,23 +321,34 @@ def run_network_discovery(interface):
 
         xml_path = Path(temporary_directory) / "discovery.xml"
 
-        result = subprocess.run(
-            [
-                nmap_binary,
-                "-sn",
-                "-oX",
-                str(xml_path),
-                target_network,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=SCAN_TIMEOUT,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                [
+                    nmap_binary,
+                    "-sn",
+                    "-oX",
+                    str(xml_path),
+                    target_network,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=SCAN_TIMEOUT,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise NmapDiscoveryTimeout(
+                f"Nmap discovery timed out after {SCAN_TIMEOUT} seconds."
+            ) from exc
+        except OSError as exc:
+            raise RuntimeError(
+                f"Unable to execute Nmap: {exc}"
+            ) from exc
 
         if result.returncode != 0:
+            error_message = result.stderr.strip() or "Unknown Nmap error."
+
             raise RuntimeError(
-                f"Nmap discovery failed: {result.stderr[:500]}"
+                f"Nmap discovery failed: {error_message[:500]}"
             )
 
         discovered_devices = parse_nmap_xml(xml_path)
@@ -356,6 +370,7 @@ def run_network_discovery(interface):
         synchronization = sync_discovered_devices(
             discovered_devices
         )
+
     return {
         "interface": interface,
         "network": target_network,
@@ -364,8 +379,6 @@ def run_network_discovery(interface):
         "updated": synchronization["updated"],
         "total": synchronization["total"],
     }
-
-
 def lookup_netbios_hostname(nmblookup_binary, ip_address):
     try:
         result = subprocess.run(

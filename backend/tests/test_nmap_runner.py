@@ -562,3 +562,94 @@ def test_resolve_netbios_hostnames_uses_concurrent_workers(
 
     for index, device in enumerate(result, start=1):
         assert device["hostname"] == f"HOST-{index}"
+
+
+def test_run_network_discovery_handles_timeout(monkeypatch):
+    monkeypatch.setattr(
+        nmap_runner,
+        "get_interface_network",
+        lambda interface: "192.168.1.0/24",
+    )
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmap",
+    )
+
+    def fake_run(command, **kwargs):
+        raise subprocess.TimeoutExpired(
+            cmd=command,
+            timeout=kwargs["timeout"],
+        )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        fake_run,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Nmap discovery timed out",
+    ):
+        nmap_runner.run_network_discovery("wlan0")
+
+
+def test_run_network_discovery_handles_execution_error(monkeypatch):
+    monkeypatch.setattr(
+        nmap_runner,
+        "get_interface_network",
+        lambda interface: "192.168.1.0/24",
+    )
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmap",
+    )
+
+    def fake_run(command, **kwargs):
+        raise OSError("Permission denied")
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        fake_run,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Unable to execute Nmap: Permission denied",
+    ):
+        nmap_runner.run_network_discovery("wlan0")
+
+
+def test_run_network_discovery_handles_nonzero_exit_code(monkeypatch):
+    monkeypatch.setattr(
+        nmap_runner,
+        "get_interface_network",
+        lambda interface: "192.168.1.0/24",
+    )
+    monkeypatch.setattr(
+        nmap_runner.shutil,
+        "which",
+        lambda command: "/usr/bin/nmap",
+    )
+
+    def fake_run(command, **kwargs):
+        return SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="Nmap permission denied",
+        )
+
+    monkeypatch.setattr(
+        nmap_runner.subprocess,
+        "run",
+        fake_run,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Nmap discovery failed: Nmap permission denied",
+    ):
+        nmap_runner.run_network_discovery("wlan0")
