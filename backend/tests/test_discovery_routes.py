@@ -120,7 +120,8 @@ def test_start_discovery_uses_requested_interface(app, monkeypatch):
     assert response.status_code == 200
     assert called == ["eth0"]
     assert response.get_json()["result"]["interface"] == "eth0"
-
+    assert app.config["NETWATCH_INTERFACE"] == "eth0"
+    assert app.config["NETWATCH_CAPTURE_INTERFACE"] == "eth0"
 
 def test_start_discovery_rejects_non_string_interface(app):
     app.config["NETWATCH_INTERFACE"] = "wlan0"

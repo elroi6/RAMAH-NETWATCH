@@ -48,13 +48,14 @@ def start_discovery():
 
     try:
         result = nmap_runner.run_network_discovery(interface)
+        current_app.config["NETWATCH_INTERFACE"] = interface
+        current_app.config["NETWATCH_CAPTURE_INTERFACE"] = interface
 
         return jsonify({
             "success": True,
             "message": "Network discovery completed.",
             "result": result,
         }), 200
-
     except ValueError:
         return jsonify({
             "success": False,
