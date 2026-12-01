@@ -1653,3 +1653,46 @@
     grid-template-columns: 1fr;
   }
 }
+/* Network Discovery - Interface Selector */
+
+.discovery-interface-control {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-width: 480px;
+  margin-top: 22px;
+}
+
+.discovery-interface-control label {
+  color: #8b9bb0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.discovery-interface-control select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #263750;
+  border-radius: 7px;
+  outline: none;
+  color: #dce7f5;
+  background: #0a1426;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.discovery-interface-control select:focus {
+  border-color: #087cff;
+  box-shadow: 0 0 0 2px #087cff20;
+}
+
+.discovery-interface-control select option {
+  color: #dce7f5;
+  background: #080f20;
+}
+
+.discovery-interface-control select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

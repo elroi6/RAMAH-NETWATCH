@@ -47,6 +47,10 @@ function App() {
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState("");
   const [discoveryResult, setDiscoveryResult] = useState(null);
+  const [discoveryInterfaces, setDiscoveryInterfaces] = useState([]);
+  const [selectedInterface, setSelectedInterface] = useState("");
+  const [interfacesLoading, setInterfacesLoading] = useState(false);
+  const [interfacesError, setInterfacesError] = useState("");
   const [alertPage, setAlertPage] = useState(1);
   const [alertPagination, setAlertPagination] = useState({
   total: 0,
@@ -377,6 +381,10 @@ setAlertsError("");
   }
 }
 async function handleNetworkDiscovery() {
+  if (!selectedInterface) {
+  setDiscoveryError("Please select a network interface.");
+  return;
+}
   setDiscoveryLoading(true);
   setDiscoveryError("");
   setDiscoveryResult(null);
@@ -387,7 +395,9 @@ async function handleNetworkDiscovery() {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+  interface: selectedInterface,
+}),
     });
 
     const data = await response.json();
@@ -512,7 +522,60 @@ const offlineDevices = currentNetworkDevices.filter(
   (device) => String(device.status).toLowerCase() === "offline"
 ).length;
 
+  useEffect(() => {
+    if (activePage !== "Discovery") {
+      return;
+    }
 
+    let active = true;
+
+    async function fetchDiscoveryInterfaces() {
+      setInterfacesLoading(true);
+      setInterfacesError("");
+
+      try {
+        const response = await fetch("/api/discovery/interfaces");
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.message || "Unable to load network interfaces."
+          );
+        }
+
+        if (active) {
+          setDiscoveryInterfaces(data.interfaces);
+
+          setSelectedInterface((current) => {
+            if (
+              current &&
+              data.interfaces.some(
+                (item) => item.name === current
+              )
+            ) {
+              return current;
+            }
+
+            return data.interfaces[0]?.name || "";
+          });
+        }
+      } catch (err) {
+        if (active) {
+          setInterfacesError(err.message);
+        }
+      } finally {
+        if (active) {
+          setInterfacesLoading(false);
+        }
+      }
+    }
+
+    fetchDiscoveryInterfaces();
+
+    return () => {
+      active = false;
+    };
+  }, [activePage]);
   return (
     <main className="dashboard">
       <aside className="sidebar">
@@ -1987,7 +2050,51 @@ const offlineDevices = currentNetworkDevices.filter(
           {discoveryLoading ? "Discovering..." : "Start Discovery"}
         </button>
       </div>
+      <div className="discovery-interface-control">
+        <label htmlFor="discovery-interface">
+          Network Interface
+        </label>
 
+        <select
+          id="discovery-interface"
+          value={selectedInterface}
+          onChange={(event) =>
+            setSelectedInterface(event.target.value)
+          }
+          disabled={
+            interfacesLoading ||
+            discoveryLoading ||
+            discoveryInterfaces.length === 0
+          }
+        >
+          {interfacesLoading && (
+            <option value="">Loading interfaces...</option>
+          )}
+
+          {!interfacesLoading &&
+            discoveryInterfaces.length === 0 && (
+              <option value="">No available interfaces</option>
+            )}
+
+          {discoveryInterfaces.map((item) => (
+            <option key={item.name} value={item.name}>
+              {item.name} | {item.address} | {item.network}
+            </option>
+          ))}
+        </select>
+
+        {interfacesError && (
+          <p className="capture-error">{interfacesError}</p>
+        )}
+
+        {!interfacesLoading &&
+          discoveryInterfaces.length === 0 &&
+          !interfacesError && (
+            <p className="capture-error">
+              No suitable private IPv4 network interfaces found.
+            </p>
+          )}
+      </div>
       {discoveryError && (
         <p className="capture-error">{discoveryError}</p>
       )}

@@ -19,7 +19,67 @@ IDENTIFICATION_TIMEOUT = 180
 NETBIOS_TIMEOUT = 3
 NETBIOS_MAX_WORKERS = 8
 
+def get_available_interfaces():
+    ip_binary = shutil.which("ip")
 
+    if not ip_binary:
+        raise RuntimeError("The ip command is not installed.")
+
+    result = subprocess.run(
+        [ip_binary, "-j", "-4", "addr", "show"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError("Unable to inspect network interfaces.")
+
+    try:
+        interfaces = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Invalid interface information.") from exc
+
+    available = []
+
+    for item in interfaces:
+        name = item.get("ifname")
+
+        if not name or name == "lo":
+            continue
+
+        for address in item.get("addr_info", []):
+            if address.get("family") != "inet":
+                continue
+
+            if address.get("scope") != "global":
+                continue
+
+            try:
+                network_interface = ipaddress.ip_interface(
+                    f'{address["local"]}/{address["prefixlen"]}'
+                )
+                network = network_interface.network
+            except (KeyError, ValueError):
+                continue
+
+            if not network.is_private:
+                continue
+
+            if network.num_addresses > MAX_NETWORK_ADDRESSES:
+                continue
+
+            available.append({
+                "name": name,
+                "address": str(network_interface),
+                "network": str(network),
+                "status": item.get("operstate", "UNKNOWN"),
+            })
+
+            break
+
+    return available
 def get_interface_network(interface):
     if not interface or interface == "lo":
         raise ValueError("Invalid network interface.")
